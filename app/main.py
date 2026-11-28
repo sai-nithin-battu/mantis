@@ -202,6 +202,7 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
             latency_ms=max(0, latency_ms),
             citation_verification_rate=_verification_rate(pages, discrepancies),
             documents_analysed=[name for name, _payload in documents],
+            security_alerts=[str(alert) for alert in state.get("security_alerts", [])],
             created_at=created_at,
         )
         save_audit(audit)

@@ -27,6 +27,14 @@ The primary Groq model is `openai/gpt-oss-120b`. If that model cannot be reached
 
 Contracts and invoices stay whole pages so pricing tables are not split. Procurement policy pages are embedded locally with FastEmbed (`BAAI/bge-small-en-v1.5`) and stored in Pinecone. The auditor retrieves the closest clauses and the verifier still checks every quote against the source page. Without `PINECONE_API_KEY`, retrieval uses an in-memory index.
 
+Vendor text is scanned for instruction overrides and wrapped as untrusted data before it reaches the model. A match is returned on the audit as `security_alerts`. The labelled packs under `benchmarks/` compare a raw auditor with the verified pipeline, including a mock mode for CI:
+
+```bash
+python benchmarks/generate_dataset.py
+python benchmarks/run_eval.py --mock
+python benchmarks/run_security.py --mock
+```
+
 ## Tech stack
 
 | Layer | Choice |

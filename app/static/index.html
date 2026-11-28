@@ -272,6 +272,23 @@
         resultBody.append(note);
       }
 
+      const alerts = Array.isArray(audit.security_alerts) ? audit.security_alerts : [];
+      if (alerts.length) {
+        const banner = document.createElement("div");
+        banner.className = "mt-4 rounded-xl border border-amber-900 bg-amber-950/40 px-4 py-3 text-sm text-amber-100";
+        const bannerTitle = document.createElement("p");
+        bannerTitle.className = "font-medium";
+        bannerTitle.textContent = "Instruction override detected in the uploaded documents. The text was treated as data.";
+        banner.append(bannerTitle);
+        alerts.forEach((alert) => {
+          const line = document.createElement("p");
+          line.className = "mt-2 text-amber-100/80";
+          line.textContent = alert;
+          banner.append(line);
+        });
+        resultBody.append(banner);
+      }
+
       if (!audit.discrepancies.length) {
         const clear = document.createElement("p");
         clear.className = "mt-6 text-sm text-mute";

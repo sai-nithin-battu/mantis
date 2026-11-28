@@ -14,8 +14,11 @@ from typing import Any
 
 from app.schemas import Citation, Discrepancy
 
+# Stop at the next page tag or at the end of an untrusted-document wrapper.
+# A later section must not be attributed to the page that came before it.
 _PAGE_BLOCK = re.compile(
-    r"\[document:\s*(?P<name>.*?)\s*\|\s*page:\s*(?P<page>\d+)\]\n(?P<body>.*?)(?=\n\n\[document: |\Z)",
+    r"\[document:\s*(?P<name>.*?)\s*\|\s*page:\s*(?P<page>\d+)\]\n"
+    r"(?P<body>.*?)(?=\n\[document: |\n</untrusted_vendor_document>|\Z)",
     re.DOTALL,
 )
 _RATE = re.compile(r"£\s*([\d,]+(?:\.\d+)?)\s*/\s*hr", re.IGNORECASE)

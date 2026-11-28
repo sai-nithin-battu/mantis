@@ -43,4 +43,5 @@ class AuditResponse(BaseModel):
     latency_ms: int = Field(ge=0)
     citation_verification_rate: float = Field(ge=0.0, le=1.0)
     documents_analysed: List[str]
+    security_alerts: List[str] = Field(default_factory=list)
     created_at: str
