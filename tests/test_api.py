@@ -14,6 +14,8 @@ from scripts.generate_samples import generate_samples
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("MANTIS_DB_PATH", str(tmp_path / "audits.db"))
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_MODEL", raising=False)
+    monkeypatch.setattr("app.graph._ENV_FILE", tmp_path / "no.env")
     from app.main import app
 
     with TestClient(app) as test_client:

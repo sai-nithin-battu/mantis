@@ -17,12 +17,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from app.database import get_metrics, init_db, list_audits, save_audit
-from app.graph import citation_is_supported, run_audit_pipeline
+from app.graph import citation_is_supported, load_project_env, run_audit_pipeline
 from app.parser import extract_pages_from_pdf
 from app.schemas import AuditResponse, Discrepancy
 
@@ -60,7 +59,7 @@ app = FastAPI(
 
 def _analysis_mode() -> str:
     """Report whether this process will call Groq or the rules-based review."""
-    load_dotenv()
+    load_project_env()
     api_key = os.getenv("GROQ_API_KEY")
     if api_key and api_key.strip():
         return "groq"

@@ -11,7 +11,7 @@ Enterprise multi-agent financial auditing.
 ## Phase 2
 
 - `app/graph.py` — LangGraph pipeline: extractor, auditor, verifier.
-- The extractor and the auditor use `ChatGroq` with `llama-3.3-70b-versatile`.
+- The extractor and the auditor use `ChatGroq` with `openai/gpt-oss-120b`, falling back to `openai/gpt-oss-20b`. Set `GROQ_MODEL` to override the primary model.
 - The auditor requests structured discrepancies. If that fails, it parses JSON instead.
 - The verifier checks each citation against the source page in Python and scores risk (high 40, medium 15, low 5, capped at 100).
 

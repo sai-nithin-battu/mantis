@@ -9,12 +9,14 @@ import pytest
 
 from app.graph import (
     AuditPipelineRun,
+    GroqModelRouter,
     auditor_node,
     calculate_risk_score,
     citation_is_supported,
     extractor_node,
     normalise_text,
     parse_discrepancy_payload,
+    resolve_groq_models,
     run_audit_pipeline,
     verifier_node,
 )
@@ -52,6 +54,43 @@ def _finding(
             Citation(document_name=document_name, page_number=page_number, quote=quote)
         ],
     )
+
+
+def test_resolve_groq_models_honours_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GROQ_MODEL", raising=False)
+    assert resolve_groq_models() == ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
+    monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-20b")
+    assert resolve_groq_models() == ("openai/gpt-oss-20b", None)
+    monkeypatch.setenv("GROQ_MODEL", "custom-model")
+    assert resolve_groq_models() == ("custom-model", "openai/gpt-oss-20b")
+
+
+def test_router_falls_back_when_the_primary_model_is_missing() -> None:
+    class _Missing(Exception):
+        status_code = 404
+
+    class _Model:
+        def __init__(self, name: str, fail: bool) -> None:
+            self.name = name
+            self.fail = fail
+
+        def invoke(self, _messages: Any) -> str:
+            if self.fail:
+                raise _Missing("model does not exist")
+            return f"ok:{self.name}"
+
+        def with_structured_output(self, _schema: Any) -> Any:
+            return self
+
+    router = GroqModelRouter(
+        _Model("primary", fail=True),  # type: ignore[arg-type]
+        _Model("fallback", fail=False),  # type: ignore[arg-type]
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+    )
+    assert router.invoke([]) == "ok:fallback"
+    assert router.used_fallback is True
+    assert router.active_model == "openai/gpt-oss-20b"
 
 
 def test_normalise_text_collapses_case_and_whitespace() -> None:

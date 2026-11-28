@@ -1,0 +1,15 @@
+# Mantis
+
+Groq chat model: openai/gpt-oss-120b
+Automatic fallback model: openai/gpt-oss-20b
+Override the primary model with the GROQ_MODEL environment variable.
+
+Load GROQ_API_KEY with python-dotenv / os.getenv. Never hard-code API keys.
+
+Python 3.11+ with full type hints.
+Pydantic v2 only (model_dump, Field, ConfigDict). Never use v1 .dict().
+FastAPI with dependency injection and proper HTTP status codes.
+Parse PDFs with PyMuPDF (import fitz).
+Use langchain-groq ChatGroq and langgraph.
+UK English in UI copy and documentation.
+Do not use Streamlit.

@@ -14,6 +14,7 @@ import json
 import os
 import re
 from collections.abc import AsyncIterator, Mapping
+from pathlib import Path
 from typing import Any, TypedDict
 
 from dotenv import load_dotenv
@@ -25,9 +26,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.schemas import Citation, Discrepancy
 
-# llama-3.3-70b-versatile is the Mantis audit model. Temperature is fixed at
-# 0 so repeated reviews of the same documents stay stable.
-_MODEL_NAME = "llama-3.3-70b-versatile"
+# Groq retired llama-3.3-70b-versatile. GPT-OSS 120B is the primary audit model
+# and GPT-OSS 20B is used when that model cannot be reached. GROQ_MODEL overrides
+# the primary id. Temperature stays at 0 so repeated reviews stay stable.
+_PRIMARY_MODEL = "openai/gpt-oss-120b"
+_FALLBACK_MODEL = "openai/gpt-oss-20b"
+_ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 # Bound the text sent to the model so one large PDF cannot run without limit.
 _MAX_TAGGED_CHARS = 48_000
 # Financial risk weights. The total is capped at 100.
@@ -112,25 +116,130 @@ class DiscrepancyBatch(BaseModel):
     discrepancies: list[Discrepancy] = Field(default_factory=list)
 
 
-def get_chat_model() -> ChatGroq | Any:
-    """Build a ChatGroq client for ``llama-3.3-70b-versatile``.
+def load_project_env() -> None:
+    """Load the project ``.env`` without overriding variables already set."""
+    load_dotenv(_ENV_FILE)
 
-    When ``GROQ_API_KEY`` is unset, a rules-based stand-in is returned so the
-    same graph can still be exercised. The stand-in sets ``offline`` to true.
+
+def resolve_groq_models() -> tuple[str, str | None]:
+    """Return the primary Groq model and a fallback, if one should be tried.
+
+    ``GROQ_MODEL`` selects the primary model. The fallback is
+    ``openai/gpt-oss-20b`` unless that model is already the primary.
     """
-    load_dotenv()
+    load_project_env()
+    configured = (os.getenv("GROQ_MODEL") or "").strip()
+    primary = configured or _PRIMARY_MODEL
+    if primary == _FALLBACK_MODEL:
+        return primary, None
+    return primary, _FALLBACK_MODEL
+
+
+def _should_fallback(exc: BaseException) -> bool:
+    """True when another Groq model should be tried for this failure."""
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        response = getattr(exc, "response", None)
+        status = getattr(response, "status_code", None)
+    if status in {404, 408, 429, 500, 502, 503, 504}:
+        return True
+    message = str(exc).lower()
+    return any(
+        marker in message
+        for marker in (
+            "model_not_found",
+            "model_decommissioned",
+            "does not exist",
+            "decommissioned",
+            "over capacity",
+            "rate limit",
+        )
+    )
+
+
+def _build_groq(model: str, api_key: str) -> ChatGroq:
+    """Build one ChatGroq client. The key is passed through and never logged."""
+    return ChatGroq(
+        model=model,
+        groq_api_key=api_key,
+        temperature=0,
+        max_retries=1,
+        request_timeout=90.0,
+        max_tokens=8192,
+    )
+
+
+class _StructuredFallback:
+    """Try structured output on the primary model, then on the fallback model."""
+
+    def __init__(self, router: GroqModelRouter, schema: Any, options: dict[str, Any]) -> None:
+        self._router = router
+        self._primary = router.primary.with_structured_output(schema, **options)
+        self._fallback = (
+            None
+            if router.fallback is None
+            else router.fallback.with_structured_output(schema, **options)
+        )
+
+    def invoke(self, messages: Any, **kwargs: Any) -> Any:
+        try:
+            return self._primary.invoke(messages, **kwargs)
+        except Exception as exc:
+            if self._fallback is None or not _should_fallback(exc):
+                raise
+            self._router.note_fallback()
+            return self._fallback.invoke(messages, **kwargs)
+
+
+class GroqModelRouter:
+    """ChatGroq-shaped client that fails over from the primary model."""
+
+    offline: bool = False
+
+    def __init__(self, primary: ChatGroq, fallback: ChatGroq | None, primary_name: str, fallback_name: str | None) -> None:
+        self.primary = primary
+        self.fallback = fallback
+        self.primary_name = primary_name
+        self.fallback_name = fallback_name
+        self.active_model = primary_name
+        self.used_fallback = False
+
+    def note_fallback(self) -> None:
+        """Record that the fallback model handled the latest call."""
+        if self.fallback_name:
+            self.used_fallback = True
+            self.active_model = self.fallback_name
+
+    def invoke(self, messages: Any, **kwargs: Any) -> Any:
+        try:
+            return self.primary.invoke(messages, **kwargs)
+        except Exception as exc:
+            if self.fallback is None or not _should_fallback(exc):
+                raise
+            self.note_fallback()
+            return self.fallback.invoke(messages, **kwargs)
+
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> _StructuredFallback:
+        return _StructuredFallback(self, schema, kwargs)
+
+
+def get_chat_model() -> GroqModelRouter | Any:
+    """Build the Groq client, or the rules-based stand-in when no key is set.
+
+    The stand-in sets ``offline`` to true. A configured key uses
+    ``openai/gpt-oss-120b`` unless ``GROQ_MODEL`` overrides it, and automatically
+    retries on ``openai/gpt-oss-20b`` when the primary model cannot be reached.
+    """
+    load_project_env()
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key or not api_key.strip():
         from app.offline import OfflineReviewer
 
         return OfflineReviewer()
-    return ChatGroq(
-        model=_MODEL_NAME,
-        groq_api_key=api_key,
-        temperature=0,
-        max_retries=1,
-        request_timeout=60.0,
-    )
+    primary_name, fallback_name = resolve_groq_models()
+    primary = _build_groq(primary_name, api_key)
+    fallback = _build_groq(fallback_name, api_key) if fallback_name else None
+    return GroqModelRouter(primary, fallback, primary_name, fallback_name)
 
 
 def format_tagged_pages(pages: list[dict[str, Any]]) -> str:
@@ -367,6 +476,8 @@ def extractor_node(state: AuditState) -> dict[str, Any]:
         note += " The source text was shortened to fit the model budget."
     if getattr(model, "offline", False):
         note += " Rules-based review was used because GROQ_API_KEY is not set."
+    elif getattr(model, "used_fallback", False):
+        note += f" The request used {model.active_model} after the primary model failed."
     return {
         "extracted_facts": facts,
         "status_log": _append_log(state, note),
@@ -417,6 +528,8 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
         )
         if getattr(llm, "offline", False):
             auditor_note += " Rules-based review was used because GROQ_API_KEY is not set."
+        elif getattr(llm, "used_fallback", False):
+            auditor_note += f" The request used {llm.active_model} after the primary model failed."
         log = _append_log(state, auditor_note)
     except Exception as exc:
         # Log only the exception type. Provider messages can echo request data.

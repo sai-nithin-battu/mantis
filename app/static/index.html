@@ -259,7 +259,7 @@
       if (analysis === "offline") {
         const note = document.createElement("p");
         note.className = "mt-4 rounded-xl border border-line bg-ink/40 px-4 py-3 text-sm text-mute";
-        note.textContent = "Rules-based review was used because GROQ_API_KEY is not set. Citations were still checked against the source pages. Add the key to run Llama 3.3 70B.";
+        note.textContent = "Rules-based review was used because GROQ_API_KEY is not set. Citations were still checked against the source pages. Add the key to run GPT-OSS 120B.";
         resultBody.append(note);
       }
 
@@ -418,7 +418,7 @@
         if (analysis === "offline") {
           modePill.textContent = "Rules-based review";
         } else if (analysis === "groq") {
-          modePill.textContent = "Llama 3.3 70B";
+          modePill.textContent = "GPT-OSS 120B";
         }
         renderAudit(audit, analysis);
         setStatus(`Audit ${audit.audit_id} stored. Risk score ${audit.risk_score}.`);
