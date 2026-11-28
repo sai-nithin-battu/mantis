@@ -19,6 +19,7 @@ from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.database import get_metrics, init_db, list_audits, save_audit
 from app.graph import citation_is_supported, load_project_env, run_audit_pipeline
@@ -29,7 +30,9 @@ logger = logging.getLogger("mantis")
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_DIR = ROOT / "sample_docs"
-INDEX_PATH = Path(__file__).resolve().parent / "static" / "index.html"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+INDEX_PATH = STATIC_DIR / "index.html"
+ICON_PATH = STATIC_DIR / "mantis-icon.svg"
 SAMPLE_FILES: tuple[str, ...] = (
     "vendor_contract.pdf",
     "invoice_q3.pdf",
@@ -55,6 +58,7 @@ app = FastAPI(
     version="0.3.0",
     lifespan=lifespan,
 )
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 def _analysis_mode() -> str:
@@ -210,6 +214,12 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
 def health() -> dict[str, str]:
     """Liveness probe."""
     return {"status": "ok", "service": "mantis"}
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> FileResponse:
+    """Serve the mantis mark for browsers that request /favicon.ico."""
+    return FileResponse(ICON_PATH, media_type="image/svg+xml")
 
 
 @app.get("/")

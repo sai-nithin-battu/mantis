@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Praying mantis">
+  <rect width="64" height="64" rx="14" fill="#0b0f0e"/>
+  <path d="M36 24c12-1 18 8 17 18-1 9-8 15-16 15 2-8 2-18-1-33z" fill="#14352c"/>
+  <path d="M30 27c6 2 9 9 8 18-1 8-5 14-9 16-3-4-5-10-5-18 0-7 2-14 6-16z" fill="#126b4c"/>
+  <path d="M27 22c8 1 13 6 13 12-6 2-12 2-17-1-2-4-1-9 4-11z" fill="#1fa97a"/>
+  <path d="M24 14c6-5 16-3 18 5 1 5-3 9-9 10-7 0-12-4-12-9 0-2 1-5 3-6z" fill="#1fa97a"/>
+  <path d="M28 14.5c-1-6 3-9.5 8-8.5" fill="none" stroke="#3dcea0" stroke-width="1.45" stroke-linecap="round"/>
+  <path d="M24 16c-4-4-4-8 0-9.5" fill="none" stroke="#3dcea0" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M26 32c1-8 8-13 15-11" fill="none" stroke="#e0a15a" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="M41 21c-2 7-7 12-13 14" fill="none" stroke="#f3c98a" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M39.2 24.2l3.2-.4M37.4 27l3.3.6M35.4 29.4l3.1 1.2" fill="none" stroke="#e0a15a" stroke-width="1.15" stroke-linecap="round"/>
+  <circle cx="33.2" cy="19" r="4" fill="#e0a15a"/>
+  <circle cx="34.3" cy="19.2" r="1.5" fill="#0b0f0e"/>
+  <path d="M32 38c7 2 12 7 14 12" fill="none" stroke="#1fa97a" stroke-width="1.7" stroke-linecap="round"/>
+  <path d="M30 48c8 1 14 4 18 9" fill="none" stroke="#178a62" stroke-width="1.7" stroke-linecap="round"/>
+</svg>
