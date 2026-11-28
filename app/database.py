@@ -1,11 +1,13 @@
 """SQLite persistence for completed audits and operational metrics.
 
-The database file is ``mantis_audits.db`` in the project root. Connections are
+The database file is ``mantis_audits.db`` in the project root, unless
+``MANTIS_DB_PATH`` points somewhere else. Connections are
 opened through a context manager so every call commits on success and rolls
 back on failure.
 """
 
 import json
+import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -13,7 +15,15 @@ from typing import Iterator, TypedDict
 
 from app.schemas import AuditResponse
 
-DB_PATH: Path = Path(__file__).resolve().parent.parent / "mantis_audits.db"
+_DEFAULT_DB_PATH: Path = Path(__file__).resolve().parent.parent / "mantis_audits.db"
+
+
+def resolve_db_path() -> Path:
+    """Return the SQLite file, honouring ``MANTIS_DB_PATH`` when it is set."""
+    configured = os.getenv("MANTIS_DB_PATH")
+    if configured:
+        return Path(configured)
+    return _DEFAULT_DB_PATH
 
 _CREATE_AUDITS = """
 CREATE TABLE IF NOT EXISTS audits (
@@ -42,7 +52,7 @@ class AuditMetrics(TypedDict):
 @contextmanager
 def get_connection() -> Iterator[sqlite3.Connection]:
     """Yield a SQLite connection and commit, or roll back on error."""
-    connection = sqlite3.connect(DB_PATH)
+    connection = sqlite3.connect(resolve_db_path())
     connection.row_factory = sqlite3.Row
     try:
         yield connection

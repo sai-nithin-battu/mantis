@@ -1,0 +1,566 @@
+"""Three-node LangGraph audit pipeline.
+
+The graph is ``extractor -> auditor -> verifier -> END``.
+
+* The extractor and the auditor call Groq through ``ChatGroq``.
+* The verifier is deterministic: it never calls a model. A citation counts
+  only when its quote is a normalised substring of the named source page.
+* ``GROQ_API_KEY`` is read from the environment. It is never hard-coded.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from collections.abc import AsyncIterator, Mapping
+from typing import Any, TypedDict
+
+from dotenv import load_dotenv
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_groq import ChatGroq
+from langgraph.graph import END, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from app.schemas import Citation, Discrepancy
+
+# llama-3.3-70b-versatile is the Mantis audit model. Temperature is fixed at
+# 0 so repeated reviews of the same documents stay stable.
+_MODEL_NAME = "llama-3.3-70b-versatile"
+# Bound the text sent to the model so one large PDF cannot run without limit.
+_MAX_TAGGED_CHARS = 48_000
+# Financial risk weights. The total is capped at 100.
+_SEVERITY_WEIGHTS: dict[str, int] = {"high": 40, "medium": 15, "low": 5}
+
+_WHITESPACE = re.compile(r"\s+")
+_JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
+
+_CATEGORY_ALIASES: dict[str, str] = {
+    "pricing": "pricing",
+    "price": "pricing",
+    "overcharge": "pricing",
+    "terms": "terms",
+    "term": "terms",
+    "term_mismatch": "terms",
+    "policy_violation": "policy_violation",
+    "policy violation": "policy_violation",
+    "policy": "policy_violation",
+    "missing_clause": "missing_clause",
+    "missing clause": "missing_clause",
+    "other": "other",
+}
+_SEVERITY_ALIASES: dict[str, str] = {
+    "high": "high",
+    "critical": "high",
+    "medium": "medium",
+    "moderate": "medium",
+    "low": "low",
+}
+
+_EXTRACTOR_SYSTEM = """You are the extraction analyst for Mantis, an enterprise financial auditing system.
+Read the page-tagged documents and extract the key financial figures, payment terms, rates, dates, and policy rules.
+Rules:
+- Keep the exact document name and the exact 1-indexed page number from each page tag.
+- Quote figures, rates, dates, and rules in the wording used on the page.
+- Do not invent figures, terms, or pages.
+- If a figure is not in the documents, say that it was not stated.
+Write in UK English. Return plain text, grouped under short headings."""
+
+_AUDITOR_SYSTEM = """You are the audit analyst for Mantis, an enterprise financial auditing system.
+Cross-check the extracted facts against the page-tagged source documents.
+Look for pricing overcharges, payment-term mismatches, policy violations, and missing clauses.
+Rules:
+- Every discrepancy needs at least one citation.
+- Each citation quote must be copied verbatim from the named page. Do not paraphrase the quote.
+- document_name and page_number must match the page tags exactly.
+- category is one of: pricing, terms, policy_violation, missing_clause, other.
+- severity is one of: high, medium, low.
+- Set verified to false. A later deterministic step checks each quote.
+- Do not report a discrepancy you cannot support with a verbatim quote.
+- If the documents show no issue, return an empty discrepancy list.
+Write summaries in UK English."""
+
+_JSON_FALLBACK_INSTRUCTION = """The previous structured response could not be read.
+Reply with one JSON object only, and no markdown, using this shape:
+{"discrepancies":[{"category":"pricing|terms|policy_violation|missing_clause|other","severity":"high|medium|low","summary":"...","financial_impact":null,"verified":false,"citations":[{"document_name":"...","page_number":1,"quote":"verbatim words from that page"}]}]}
+Use an empty list when there is nothing to report."""
+
+
+class AuditState(TypedDict):
+    """Shared state for one pass through the audit graph.
+
+    ``pages`` uses the records produced by ``app.parser.extract_pages_from_pdf``:
+    ``document_name``, ``page_number``, and ``text``.
+    ``verified_discrepancies`` holds every parsed finding after the citation
+    check, including those marked ``verified=False``.
+    """
+
+    pages: list[dict[str, Any]]
+    extracted_facts: str
+    raw_discrepancies: list[dict[str, Any]]
+    verified_discrepancies: list[Discrepancy]
+    risk_score: int
+    status_log: list[str]
+
+
+class DiscrepancyBatch(BaseModel):
+    """Wrapper so the auditor returns many discrepancies in one response."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    discrepancies: list[Discrepancy] = Field(default_factory=list)
+
+
+def get_chat_model() -> ChatGroq | Any:
+    """Build a ChatGroq client for ``llama-3.3-70b-versatile``.
+
+    When ``GROQ_API_KEY`` is unset, a rules-based stand-in is returned so the
+    same graph can still be exercised. The stand-in sets ``offline`` to true.
+    """
+    load_dotenv()
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key or not api_key.strip():
+        from app.offline import OfflineReviewer
+
+        return OfflineReviewer()
+    return ChatGroq(
+        model=_MODEL_NAME,
+        groq_api_key=api_key,
+        temperature=0,
+        max_retries=1,
+        request_timeout=60.0,
+    )
+
+
+def format_tagged_pages(pages: list[dict[str, Any]]) -> str:
+    """Render parser pages with the document name and page number on each block."""
+    blocks: list[str] = []
+    for page in pages:
+        document_name = str(page.get("document_name", "unknown"))
+        page_number = page.get("page_number", "?")
+        text = str(page.get("text", "")).strip()
+        blocks.append(f"[document: {document_name} | page: {page_number}]\n{text}")
+    return "\n\n".join(blocks)
+
+
+def prepare_tagged_text(pages: list[dict[str, Any]]) -> tuple[str, bool]:
+    """Return tagged page text, truncated when it exceeds the model budget.
+
+    The boolean is true when the text was shortened.
+    """
+    tagged = format_tagged_pages(pages)
+    if len(tagged) <= _MAX_TAGGED_CHARS:
+        return tagged, False
+    return tagged[:_MAX_TAGGED_CHARS], True
+
+
+def pages_have_text(pages: list[dict[str, Any]]) -> bool:
+    """True when at least one page carries non-whitespace text."""
+    return any(str(page.get("text", "")).strip() for page in pages)
+
+
+def normalise_text(value: str) -> str:
+    """Case-fold text and collapse every whitespace run to a single space."""
+    return _WHITESPACE.sub(" ", value).casefold().strip()
+
+
+def citation_is_supported(citation: Citation, pages: list[dict[str, Any]]) -> bool:
+    """True when the quote is a normalised substring of the cited page."""
+    needle = normalise_text(citation.quote)
+    if not needle:
+        return False
+    for page in pages:
+        if str(page.get("document_name", "")) != citation.document_name:
+            continue
+        try:
+            page_number = int(page.get("page_number"))  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            continue
+        if page_number != citation.page_number:
+            continue
+        haystack = normalise_text(str(page.get("text", "")))
+        if needle in haystack:
+            return True
+    return False
+
+
+def calculate_risk_score(discrepancies: list[Discrepancy]) -> int:
+    """Score findings from severity counts and cap the result at 100.
+
+    High counts 40, medium counts 15, and low counts 5. Unverified findings
+    still count: a serious claim that could not be tied to a page remains a
+    risk until a reviewer clears it.
+    """
+    total = sum(_SEVERITY_WEIGHTS[item.severity] for item in discrepancies)
+    return min(100, total)
+
+
+def _append_log(state: AuditState, *lines: str) -> list[str]:
+    """Copy the status log and add lines, so a node does not drop history."""
+    return [*state.get("status_log", []), *lines]
+
+
+def _message_text(message: Any) -> str:
+    """Read plain text from a LangChain message or a bare string."""
+    content = getattr(message, "content", message)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, Mapping):
+                parts.append(str(block.get("text", "")))
+        return "\n".join(part for part in parts if part)
+    return str(content)
+
+
+def _coerce_batch(result: Any) -> list[Discrepancy]:
+    """Normalise a structured-output result into discrepancy models."""
+    if result is None:
+        raise ValueError("Structured output returned no result.")
+    if isinstance(result, DiscrepancyBatch):
+        return list(result.discrepancies)
+    if isinstance(result, Discrepancy):
+        return [result]
+    if isinstance(result, list):
+        return [Discrepancy.model_validate(item) for item in result]
+    if isinstance(result, Mapping):
+        return list(DiscrepancyBatch.model_validate(dict(result)).discrepancies)
+    raise TypeError(
+        f"Structured output returned {type(result).__name__}, which is not a discrepancy batch."
+    )
+
+
+def _extract_json_text(content: str) -> str:
+    """Pull the first JSON object or array out of a model reply."""
+    fenced = _JSON_FENCE.search(content)
+    if fenced:
+        return fenced.group(1).strip()
+    stripped = content.strip()
+    object_at = stripped.find("{")
+    list_at = stripped.find("[")
+    starts = [index for index in (object_at, list_at) if index >= 0]
+    if not starts:
+        raise ValueError("The auditor response did not contain JSON.")
+    fragment = stripped[min(starts) :]
+    _payload, end = json.JSONDecoder().raw_decode(fragment)
+    return fragment[:end]
+
+
+def _slim_discrepancy(item: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep known fields and map common category and severity aliases."""
+    citations: list[dict[str, Any]] = []
+    raw_citations = item.get("citations") or []
+    if isinstance(raw_citations, list):
+        for citation in raw_citations:
+            if not isinstance(citation, Mapping):
+                continue
+            citations.append(
+                {
+                    "document_name": citation.get("document_name", citation.get("document")),
+                    "page_number": citation.get("page_number", citation.get("page")),
+                    "quote": citation.get("quote", ""),
+                }
+            )
+    category = str(item.get("category", "")).strip().lower().replace("-", "_")
+    severity = str(item.get("severity", "")).strip().lower()
+    financial_impact = item.get("financial_impact")
+    if financial_impact is not None:
+        financial_impact = str(financial_impact).strip() or None
+    return {
+        "category": _CATEGORY_ALIASES.get(category.replace("_", " "), _CATEGORY_ALIASES.get(category, category)),
+        "severity": _SEVERITY_ALIASES.get(severity, severity),
+        "summary": item.get("summary", ""),
+        "financial_impact": financial_impact,
+        "citations": citations,
+        "verified": False,
+    }
+
+
+def parse_discrepancy_payload(content: str) -> tuple[list[Discrepancy], int]:
+    """Parse an auditor JSON reply.
+
+    Returns the valid discrepancies and how many items were skipped because
+    they did not match the schema.
+
+    Raises:
+        ValueError: The reply is not JSON, or every item is invalid.
+    """
+    payload = json.loads(_extract_json_text(content))
+    if isinstance(payload, list):
+        raw_items: list[Any] = payload
+    elif isinstance(payload, Mapping):
+        nested = payload.get("discrepancies", [])
+        if not isinstance(nested, list):
+            raise ValueError("The discrepancies field was not a list.")
+        raw_items = nested
+    else:
+        raise ValueError("Auditor JSON was not an object or a list.")
+
+    parsed: list[Discrepancy] = []
+    skipped = 0
+    for item in raw_items:
+        if not isinstance(item, Mapping):
+            skipped += 1
+            continue
+        try:
+            parsed.append(Discrepancy.model_validate(_slim_discrepancy(item)))
+        except ValidationError:
+            skipped += 1
+    if raw_items and not parsed:
+        raise ValueError("None of the JSON discrepancies matched the schema.")
+    return parsed, skipped
+
+
+def verify_discrepancies(
+    pages: list[dict[str, Any]],
+    raw_discrepancies: list[Any],
+) -> tuple[list[Discrepancy], int]:
+    """Check every citation and score the findings. No model is called.
+
+    A discrepancy is ``verified`` only when every one of its citations is a
+    normalised substring of the named page. Invalid records are dropped.
+    """
+    verified: list[Discrepancy] = []
+    for item in raw_discrepancies:
+        try:
+            discrepancy = (
+                item if isinstance(item, Discrepancy) else Discrepancy.model_validate(item)
+            )
+        except ValidationError:
+            continue
+        supported = [
+            citation_is_supported(citation, pages) for citation in discrepancy.citations
+        ]
+        verified.append(
+            discrepancy.model_copy(update={"verified": bool(supported) and all(supported)})
+        )
+    return verified, calculate_risk_score(verified)
+
+
+def extractor_node(state: AuditState) -> dict[str, Any]:
+    """Send page-tagged document text to ChatGroq and store the extracted facts."""
+    pages = state.get("pages", [])
+    if not pages_have_text(pages):
+        return {
+            "extracted_facts": "",
+            "status_log": _append_log(
+                state,
+                "Extractor: no document text was supplied, so nothing was sent to the model.",
+            ),
+        }
+
+    tagged, truncated = prepare_tagged_text(pages)
+    model = get_chat_model()
+    response = model.invoke(
+        [
+            SystemMessage(content=_EXTRACTOR_SYSTEM),
+            HumanMessage(content=tagged),
+        ]
+    )
+    facts = _message_text(response).strip()
+    note = "Extractor: extracted financial figures, payment terms, rates, dates, and policy rules."
+    if truncated:
+        note += " The source text was shortened to fit the model budget."
+    if getattr(model, "offline", False):
+        note += " Rules-based review was used because GROQ_API_KEY is not set."
+    return {
+        "extracted_facts": facts,
+        "status_log": _append_log(state, note),
+    }
+
+
+def _auditor_messages(state: AuditState) -> list[SystemMessage | HumanMessage]:
+    """Build the auditor prompt from the source pages and the extracted facts."""
+    tagged, _truncated = prepare_tagged_text(state.get("pages", []))
+    facts = state.get("extracted_facts", "").strip() or "No facts were extracted."
+    return [
+        SystemMessage(content=_AUDITOR_SYSTEM),
+        HumanMessage(
+            content=(
+                "Extracted facts:\n"
+                f"{facts}\n\n"
+                "Source documents, with document names and page numbers:\n"
+                f"{tagged}"
+            )
+        ),
+    ]
+
+
+def auditor_node(state: AuditState) -> dict[str, Any]:
+    """Cross-check the facts and return structured discrepancies.
+
+    ``with_structured_output`` is tried first. Any failure falls back to a
+    plain completion whose JSON is parsed locally. A second failure records
+    an empty list and lets the graph continue.
+    """
+    pages = state.get("pages", [])
+    if not pages_have_text(pages) and not state.get("extracted_facts", "").strip():
+        return {
+            "raw_discrepancies": [],
+            "status_log": _append_log(
+                state,
+                "Auditor: there was no source text to cross-check.",
+            ),
+        }
+
+    llm = get_chat_model()
+    messages = _auditor_messages(state)
+    try:
+        structured = llm.with_structured_output(DiscrepancyBatch)
+        discrepancies = _coerce_batch(structured.invoke(messages))
+        auditor_note = (
+            f"Auditor: structured output produced {len(discrepancies)} discrepancy(ies)."
+        )
+        if getattr(llm, "offline", False):
+            auditor_note += " Rules-based review was used because GROQ_API_KEY is not set."
+        log = _append_log(state, auditor_note)
+    except Exception as exc:
+        # Log only the exception type. Provider messages can echo request data.
+        log = _append_log(
+            state,
+            "Auditor: structured output failed "
+            f"({exc.__class__.__name__}). Fell back to JSON parsing.",
+        )
+        try:
+            response = llm.invoke([*messages, HumanMessage(content=_JSON_FALLBACK_INSTRUCTION)])
+            discrepancies, skipped = parse_discrepancy_payload(_message_text(response))
+            fallback_note = (
+                f"Auditor: JSON fallback produced {len(discrepancies)} discrepancy(ies)."
+            )
+            if skipped:
+                fallback_note += f" Skipped {skipped} item(s) that did not match the schema."
+            log.append(fallback_note)
+        except Exception as fallback_exc:
+            discrepancies = []
+            log.append(
+                "Auditor: JSON fallback could not be parsed "
+                f"({fallback_exc.__class__.__name__}). No discrepancies were recorded."
+            )
+
+    return {
+        "raw_discrepancies": [item.model_dump() for item in discrepancies],
+        "status_log": log,
+    }
+
+
+def verifier_node(state: AuditState) -> dict[str, Any]:
+    """Confirm each citation against the source pages and set the risk score."""
+    raw = list(state.get("raw_discrepancies", []))
+    verified, risk_score = verify_discrepancies(state.get("pages", []), raw)
+    matched = 0
+    total = 0
+    for item in verified:
+        for citation in item.citations:
+            total += 1
+            if citation_is_supported(citation, state.get("pages", [])):
+                matched += 1
+    dropped = len(raw) - len(verified)
+    message = (
+        f"Verifier: {matched} of {total} citation(s) matched the source pages. "
+        f"Risk score is {risk_score}."
+    )
+    if dropped:
+        message += f" Ignored {dropped} unreadable discrepancy record(s)."
+    return {
+        "verified_discrepancies": verified,
+        "risk_score": risk_score,
+        "status_log": _append_log(state, message),
+    }
+
+
+def build_audit_graph() -> CompiledStateGraph:
+    """Compile the extractor, auditor, and verifier into one graph."""
+    graph: StateGraph[AuditState] = StateGraph(AuditState)
+    graph.add_node("extractor", extractor_node)
+    graph.add_node("auditor", auditor_node)
+    graph.add_node("verifier", verifier_node)
+    graph.set_entry_point("extractor")
+    graph.add_edge("extractor", "auditor")
+    graph.add_edge("auditor", "verifier")
+    graph.add_edge("verifier", END)
+    return graph.compile()
+
+
+audit_graph = build_audit_graph()
+
+
+class AuditPipelineRun:
+    """Async iterator of progress events for one audit.
+
+    Python 3.12 cannot return a value from an async generator, so the final
+    ``AuditState`` is stored on ``state`` once iteration finishes.
+
+    Example::
+
+        run = run_audit_pipeline(pages)
+        async for event in run:
+            print(event["step"], event["message"])
+        final_state = run.state
+    """
+
+    def __init__(self, pages: list[dict[str, Any]]) -> None:
+        self.pages = pages
+        self.state: AuditState | None = None
+        self._started = False
+
+    def __aiter__(self) -> AsyncIterator[dict[str, str]]:
+        if self._started:
+            raise RuntimeError("The audit pipeline can only be iterated once.")
+        self._started = True
+        return self._stream()
+
+    async def _stream(self) -> AsyncIterator[dict[str, str]]:
+        """Yield one ``{"step", "message"}`` event as each node finishes."""
+        initial: AuditState = {
+            "pages": self.pages,
+            "extracted_facts": "",
+            "raw_discrepancies": [],
+            "verified_discrepancies": [],
+            "risk_score": 0,
+            "status_log": [],
+        }
+        final_state: AuditState = initial
+        async for mode, chunk in audit_graph.astream(
+            initial,
+            stream_mode=["updates", "values"],
+        ):
+            if mode == "values" and isinstance(chunk, Mapping):
+                final_state = chunk  # type: ignore[assignment]
+                continue
+            if mode != "updates" or not isinstance(chunk, Mapping):
+                continue
+            for step, delta in chunk.items():
+                if not isinstance(step, str) or step.startswith("__"):
+                    continue
+                message = _progress_message(step, delta)
+                yield {"step": step, "message": message}
+        self.state = final_state
+
+
+def _progress_message(step: str, delta: Any) -> str:
+    """Use the node's latest status line as the progress message."""
+    if isinstance(delta, Mapping):
+        lines = delta.get("status_log")
+        if isinstance(lines, list) and lines:
+            latest = lines[-1]
+            if isinstance(latest, str) and latest.strip():
+                return latest
+    fallback = {
+        "extractor": "Extracted financial facts from the tagged pages.",
+        "auditor": "Cross-checked the extracted facts for discrepancies.",
+        "verifier": "Verified citations and calculated the risk score.",
+    }
+    return fallback.get(step, f"Finished the {step} step.")
+
+
+def run_audit_pipeline(pages: list[dict[str, Any]]) -> AuditPipelineRun:
+    """Run the compiled audit graph.
+
+    Iterate the result to receive progress events. After the iterator is
+    exhausted, ``result.state`` is the final audit state.
+    """
+    return AuditPipelineRun(pages)

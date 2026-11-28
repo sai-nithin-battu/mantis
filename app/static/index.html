@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mantis — financial audit desk</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,650&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ["Newsreader", "Georgia", "serif"],
+            sans: ["Figtree", "ui-sans-serif", "system-ui", "sans-serif"],
+          },
+          colors: {
+            ink: "#101412",
+            panel: "#18211d",
+            line: "#2c3b34",
+            mist: "#d7e3db",
+            mute: "#93a59b",
+            copper: "#e0a15a",
+            moss: "#8fcea8",
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body { background: radial-gradient(1200px 500px at 10% -10%, #24352c 0%, #101412 45%); }
+    .drop-active { border-color: #e0a15a; background: rgba(224, 161, 90, 0.08); }
+    summary::-webkit-details-marker { display: none; }
+  </style>
+</head>
+<body class="min-h-screen font-sans text-mist antialiased">
+  <main class="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:py-12">
+    <header class="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-6">
+      <div>
+        <p class="text-xs uppercase tracking-[0.22em] text-copper">Enterprise audit desk</p>
+        <h1 class="mt-1 font-serif text-4xl text-white sm:text-5xl">Mantis</h1>
+        <p class="mt-2 max-w-xl text-sm leading-6 text-mute">
+          Cross-check a contract, an invoice, and the policy that should govern both.
+          Every citation is checked against the page it claims to quote.
+        </p>
+      </div>
+      <p id="mode-pill" class="rounded-full border border-line px-3 py-1 text-xs text-mute">Checking analysis mode…</p>
+    </header>
+
+    <section class="mt-6" aria-label="Monitoring metrics">
+      <details class="rounded-xl border border-line bg-panel/80">
+        <summary class="flex cursor-pointer list-none flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 text-sm">
+          <span class="text-xs uppercase tracking-[0.16em] text-mute">Monitoring</span>
+          <span id="metric-total">— audits</span>
+          <span id="metric-latency">— latency</span>
+          <span id="metric-rate">— verified</span>
+        </summary>
+        <p class="border-t border-line px-4 py-3 text-sm text-mute">
+          Averages cover every audit stored on this server, including the sample pack.
+          Verification rate is the share of citations found on the named page.
+          <span id="metric-risk"></span>
+        </p>
+      </details>
+    </section>
+
+    <div class="mt-6 grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+      <section class="space-y-4">
+        <form id="upload-form" class="rounded-2xl border border-line bg-panel p-4">
+          <div
+            id="dropzone"
+            class="rounded-xl border border-dashed border-line px-4 py-8 text-center transition"
+          >
+            <p class="text-sm text-white">Drop PDF contracts, invoices, and policies</p>
+            <p class="mt-1 text-xs text-mute">Up to 8 files, 8 MB each, 40 pages in total.</p>
+            <label class="mt-4 inline-block cursor-pointer rounded-full border border-line px-4 py-2 text-sm text-mist hover:border-copper">
+              Browse files
+              <input id="file-input" class="sr-only" type="file" accept="application/pdf,.pdf" multiple />
+            </label>
+          </div>
+          <ul id="file-list" class="mt-3 space-y-2 text-sm"></ul>
+          <button
+            id="run-upload"
+            type="submit"
+            class="mt-4 w-full rounded-full bg-white px-4 py-2.5 text-sm font-semibold text-ink disabled:cursor-not-allowed disabled:opacity-40"
+            disabled
+          >
+            Audit uploaded PDFs
+          </button>
+        </form>
+
+        <button
+          id="run-sample"
+          type="button"
+          class="w-full rounded-2xl bg-copper px-4 py-4 text-left text-ink shadow-lg shadow-black/20"
+        >
+          <span class="block text-xs uppercase tracking-[0.16em]">One click</span>
+          <span class="mt-1 block text-lg font-semibold">Run 1-click sample audit</span>
+          <span class="mt-1 block text-sm leading-5 text-ink/80">
+            Master services agreement at £120/hr, the Q3 invoice, and the procurement policy.
+          </span>
+        </button>
+
+        <p id="status" role="status" aria-live="polite" class="min-h-6 text-sm text-mute">
+          Waiting for documents.
+        </p>
+
+        <section>
+          <h2 class="text-xs uppercase tracking-[0.16em] text-mute">Recent audits</h2>
+          <ul id="history" class="mt-2 space-y-2"></ul>
+        </section>
+      </section>
+
+      <section id="result" aria-live="polite" class="rounded-2xl border border-line bg-panel/70 p-5 sm:p-7">
+        <div id="empty-state">
+          <p class="font-serif text-3xl text-white">Nothing has been analysed yet.</p>
+          <p class="mt-3 max-w-lg text-sm leading-6 text-mute">
+            Drop a set of PDFs, or run the sample pack. Mantis will look for rate overcharges,
+            term mismatches, and breaches of the organisation's own rules.
+          </p>
+        </div>
+        <div id="result-body" class="hidden"></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const fileInput = document.querySelector("#file-input");
+    const dropzone = document.querySelector("#dropzone");
+    const fileList = document.querySelector("#file-list");
+    const runUpload = document.querySelector("#run-upload");
+    const runSample = document.querySelector("#run-sample");
+    const statusNode = document.querySelector("#status");
+    const resultBody = document.querySelector("#result-body");
+    const emptyState = document.querySelector("#empty-state");
+    const historyNode = document.querySelector("#history");
+    const modePill = document.querySelector("#mode-pill");
+
+    /** @type {File[]} */
+    let selected = [];
+    let busy = false;
+    let timer = null;
+    let startedAt = 0;
+
+    const categoryLabel = {
+      pricing: "Pricing",
+      terms: "Payment terms",
+      policy_violation: "Policy violation",
+      missing_clause: "Missing clause",
+      other: "Other",
+    };
+
+    function setStatus(message) {
+      statusNode.textContent = message;
+    }
+
+    function setBusy(next) {
+      busy = next;
+      runUpload.disabled = next || selected.length === 0;
+      runSample.disabled = next;
+      fileInput.disabled = next;
+      if (!next && timer) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    }
+
+    function renderFiles() {
+      fileList.replaceChildren();
+      selected.forEach((file, index) => {
+        const item = document.createElement("li");
+        item.className = "flex items-center justify-between gap-3 rounded-lg bg-ink/50 px-3 py-2";
+        const name = document.createElement("span");
+        name.className = "truncate";
+        name.textContent = file.name;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "text-xs text-mute hover:text-white";
+        remove.textContent = "Remove";
+        remove.addEventListener("click", () => {
+          selected = selected.filter((_, itemIndex) => itemIndex !== index);
+          renderFiles();
+        });
+        item.append(name, remove);
+        fileList.append(item);
+      });
+      runUpload.disabled = busy || selected.length === 0;
+    }
+
+    function addFiles(fileListLike) {
+      const incoming = Array.from(fileListLike || []).filter((file) => {
+        return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+      });
+      selected = selected.concat(incoming).slice(0, 8);
+      renderFiles();
+      if (incoming.length === 0 && fileListLike && fileListLike.length) {
+        setStatus("Only PDF files can be audited.");
+      } else if (selected.length) {
+        setStatus(`${selected.length} PDF${selected.length === 1 ? "" : "s"} ready.`);
+      }
+    }
+
+    function severityClass(severity) {
+      if (severity === "high") return "bg-red-950 text-red-200";
+      if (severity === "medium") return "bg-amber-950 text-amber-200";
+      return "bg-emerald-950 text-moss";
+    }
+
+    function riskClass(score) {
+      if (score >= 60) return "text-red-300";
+      if (score >= 25) return "text-amber-200";
+      return "text-moss";
+    }
+
+    function formatWhen(value) {
+      const parsed = new Date(value);
+      if (Number.isNaN(parsed.getTime())) return value;
+      return parsed.toLocaleString("en-GB", {
+        timeZone: "Europe/London",
+        dateStyle: "medium",
+        timeStyle: "short",
+      }) + " London";
+    }
+
+    function renderAudit(audit, analysis) {
+      emptyState.classList.add("hidden");
+      resultBody.classList.remove("hidden");
+      resultBody.replaceChildren();
+
+      const head = document.createElement("div");
+      head.className = "flex flex-wrap items-start justify-between gap-4";
+      const titleBlock = document.createElement("div");
+      const kicker = document.createElement("p");
+      kicker.className = "text-xs uppercase tracking-[0.16em] text-mute";
+      kicker.textContent = audit.audit_id;
+      const heading = document.createElement("h2");
+      heading.className = "mt-1 font-serif text-3xl text-white";
+      heading.textContent = audit.status === "completed" ? "Audit complete" : "Audit failed";
+      const meta = document.createElement("p");
+      meta.className = "mt-2 text-sm text-mute";
+      const docs = audit.documents_analysed.join(", ");
+      const rate = Math.round(audit.citation_verification_rate * 1000) / 10;
+      meta.textContent = `${docs}. ${audit.latency_ms} ms. ${rate}% of citations verified. ${formatWhen(audit.created_at)}.`;
+      titleBlock.append(kicker, heading, meta);
+
+      const badge = document.createElement("div");
+      badge.className = "rounded-2xl border border-line px-4 py-3 text-right";
+      const badgeLabel = document.createElement("p");
+      badgeLabel.className = "text-xs uppercase tracking-[0.16em] text-mute";
+      badgeLabel.textContent = "Risk score";
+      const badgeValue = document.createElement("p");
+      badgeValue.className = `font-serif text-5xl ${riskClass(audit.risk_score)}`;
+      badgeValue.textContent = String(audit.risk_score);
+      badge.append(badgeLabel, badgeValue);
+      head.append(titleBlock, badge);
+      resultBody.append(head);
+
+      if (analysis === "offline") {
+        const note = document.createElement("p");
+        note.className = "mt-4 rounded-xl border border-line bg-ink/40 px-4 py-3 text-sm text-mute";
+        note.textContent = "Rules-based review was used because GROQ_API_KEY is not set. Citations were still checked against the source pages. Add the key to run Llama 3.3 70B.";
+        resultBody.append(note);
+      }
+
+      if (!audit.discrepancies.length) {
+        const clear = document.createElement("p");
+        clear.className = "mt-6 text-sm text-mute";
+        clear.textContent = "No discrepancies were raised.";
+        resultBody.append(clear);
+        return;
+      }
+
+      const list = document.createElement("div");
+      list.className = "mt-6 space-y-4";
+      audit.discrepancies.forEach((item) => {
+        const card = document.createElement("article");
+        card.className = "rounded-2xl border border-line bg-ink/40 p-4";
+        const row = document.createElement("div");
+        row.className = "flex flex-wrap items-center gap-2";
+        const severity = document.createElement("span");
+        severity.className = `rounded-full px-2.5 py-1 text-xs uppercase tracking-wide ${severityClass(item.severity)}`;
+        severity.textContent = item.severity;
+        const category = document.createElement("span");
+        category.className = "text-xs uppercase tracking-[0.14em] text-mute";
+        category.textContent = categoryLabel[item.category] || item.category;
+        const verified = document.createElement("span");
+        verified.className = item.verified
+          ? "rounded-full bg-emerald-950 px-2.5 py-1 text-xs text-moss"
+          : "rounded-full bg-red-950 px-2.5 py-1 text-xs text-red-200";
+        verified.textContent = item.verified ? "Verified" : "Unverified";
+        row.append(severity, category, verified);
+
+        const summary = document.createElement("p");
+        summary.className = "mt-3 text-base leading-6 text-white";
+        summary.textContent = item.summary;
+
+        card.append(row, summary);
+        if (item.financial_impact) {
+          const impact = document.createElement("p");
+          impact.className = "mt-2 text-sm text-copper";
+          impact.textContent = `Financial impact: ${item.financial_impact}`;
+          card.append(impact);
+        }
+
+        item.citations.forEach((citation) => {
+          const quote = document.createElement("blockquote");
+          quote.className = "mt-3 border-l-2 border-copper/70 pl-3";
+          const badgeRow = document.createElement("p");
+          badgeRow.className = "text-xs text-mute";
+          const mark = document.createElement("span");
+          mark.className = item.verified ? "text-moss" : "text-red-200";
+          mark.textContent = item.verified ? "Verified citation" : "Unverified citation";
+          badgeRow.append(mark);
+          const where = document.createElement("span");
+          where.textContent = ` · ${citation.document_name} · page ${citation.page_number}`;
+          badgeRow.append(where);
+          const words = document.createElement("p");
+          words.className = "mt-1 text-sm leading-6 text-mist";
+          words.textContent = citation.quote;
+          quote.append(badgeRow, words);
+          card.append(quote);
+        });
+        list.append(card);
+      });
+      resultBody.append(list);
+    }
+
+    function renderHistory(audits) {
+      historyNode.replaceChildren();
+      if (!audits.length) {
+        const empty = document.createElement("li");
+        empty.className = "text-sm text-mute";
+        empty.textContent = "No audits stored yet.";
+        historyNode.append(empty);
+        return;
+      }
+      audits.slice(0, 6).forEach((audit) => {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "w-full rounded-xl border border-line px-3 py-2 text-left text-sm hover:border-copper";
+        const title = document.createElement("span");
+        title.className = "block text-white";
+        title.textContent = `Risk ${audit.risk_score} · ${audit.discrepancies.length} finding${audit.discrepancies.length === 1 ? "" : "s"}`;
+        const when = document.createElement("span");
+        when.className = "block text-xs text-mute";
+        when.textContent = formatWhen(audit.created_at);
+        button.append(title, when);
+        button.addEventListener("click", () => renderAudit(audit, null));
+        item.append(button);
+        historyNode.append(item);
+      });
+    }
+
+    function renderMetrics(metrics) {
+      const total = document.querySelector("#metric-total");
+      const latency = document.querySelector("#metric-latency");
+      const rate = document.querySelector("#metric-rate");
+      const risk = document.querySelector("#metric-risk");
+      const count = metrics.total_audits || 0;
+      total.textContent = `${count} audit${count === 1 ? "" : "s"}`;
+      if (!count) {
+        latency.textContent = "No latency yet";
+        rate.textContent = "No verification rate yet";
+        risk.textContent = "";
+        return;
+      }
+      const ms = Math.round(metrics.avg_latency_ms);
+      latency.textContent = `Avg latency ${ms} ms`;
+      const pct = Math.round(metrics.avg_verification_rate * 1000) / 10;
+      rate.textContent = `Avg verification ${pct}%`;
+      risk.textContent = ` Average risk score ${Math.round(metrics.avg_risk_score)}.`;
+    }
+
+    async function refreshMonitoring() {
+      try {
+        const [metricsResponse, auditsResponse] = await Promise.all([
+          fetch("/api/metrics"),
+          fetch("/api/audits"),
+        ]);
+        if (!metricsResponse.ok || !auditsResponse.ok) {
+          throw new Error("Monitoring could not be loaded.");
+        }
+        renderMetrics(await metricsResponse.json());
+        renderHistory(await auditsResponse.json());
+      } catch (error) {
+        setStatus(error.message || "Monitoring could not be loaded.");
+      }
+    }
+
+    async function readError(response) {
+      try {
+        const payload = await response.json();
+        if (typeof payload.detail === "string") return payload.detail;
+      } catch (_error) {
+        /* The body was not JSON. */
+      }
+      return `The audit could not be completed (${response.status}).`;
+    }
+
+    async function runAudit(request) {
+      setBusy(true);
+      startedAt = Date.now();
+      setStatus("Auditing documents…");
+      timer = window.setInterval(() => {
+        const seconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+        setStatus(`Auditing documents… ${seconds}s. Extractor, auditor, and verifier are in progress.`);
+      }, 500);
+      try {
+        const response = await request();
+        if (!response.ok) {
+          setStatus(await readError(response));
+          return;
+        }
+        const audit = await response.json();
+        const analysis = response.headers.get("X-Mantis-Analysis");
+        if (analysis === "offline") {
+          modePill.textContent = "Rules-based review";
+        } else if (analysis === "groq") {
+          modePill.textContent = "Llama 3.3 70B";
+        }
+        renderAudit(audit, analysis);
+        setStatus(`Audit ${audit.audit_id} stored. Risk score ${audit.risk_score}.`);
+        await refreshMonitoring();
+      } catch (_error) {
+        setStatus("The audit desk could not reach the server.");
+      } finally {
+        setBusy(false);
+        renderFiles();
+      }
+    }
+
+    document.querySelector("#upload-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!selected.length || busy) return;
+      const body = new FormData();
+      selected.forEach((file) => body.append("files", file, file.name));
+      runAudit(() => fetch("/api/audit", { method: "POST", body }));
+    });
+
+    runSample.addEventListener("click", () => {
+      if (busy) return;
+      runAudit(() => fetch("/api/audit/sample", { method: "POST" }));
+    });
+
+    fileInput.addEventListener("change", () => {
+      addFiles(fileInput.files);
+      fileInput.value = "";
+    });
+
+    ["dragenter", "dragover"].forEach((name) => {
+      dropzone.addEventListener(name, (event) => {
+        event.preventDefault();
+        dropzone.classList.add("drop-active");
+      });
+    });
+    ["dragleave", "drop"].forEach((name) => {
+      dropzone.addEventListener(name, (event) => {
+        event.preventDefault();
+        dropzone.classList.remove("drop-active");
+      });
+    });
+    dropzone.addEventListener("drop", (event) => {
+      addFiles(event.dataTransfer.files);
+    });
+
+    modePill.textContent = "Ready";
+    refreshMonitoring();
+  </script>
+</body>
+</html>
