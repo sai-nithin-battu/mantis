@@ -1,0 +1,10 @@
+aws_region = "eu-west-2"
+bucket_name = "mantis-audit-documents-CHANGE-ME"
+container_image = "123456789012.dkr.ecr.eu-west-2.amazonaws.com/mantis:latest"
+ecr_repository_name = "mantis"
+vpc_id = "vpc-00000000000000000"
+subnet_ids = ["subnet-00000000000000000", "subnet-11111111111111111"]
+ingress_cidr_blocks = ["10.0.0.0/16"]
+assign_public_ip = false
+# groq_api_key_secret_arn = "arn:aws:secretsmanager:eu-west-2:123456789012:secret:mantis/groq"
+# pinecone_api_key_secret_arn = "arn:aws:secretsmanager:eu-west-2:123456789012:secret:mantis/pinecone"

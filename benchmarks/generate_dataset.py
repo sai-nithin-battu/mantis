@@ -16,7 +16,7 @@ import warnings
 from pathlib import Path
 from typing import Any
 
-warnings.filterwarnings("ignore", message=".*import fitz.*", category=FutureWarning)
+warnings.filterwarnings("ignore", message=".*fitz.*", category=FutureWarning)
 import fitz
 
 ROOT = Path(__file__).resolve().parent.parent

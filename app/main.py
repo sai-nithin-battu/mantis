@@ -23,9 +23,11 @@ from fastapi.staticfiles import StaticFiles
 
 from app.database import get_metrics, init_db, list_audits, save_audit
 from app.graph import citation_is_supported, load_project_env, run_audit_pipeline
+from app.logging_config import configure_logging
 from app.parser import extract_pages_from_pdf
 from app.schemas import AuditResponse, Discrepancy
 
+configure_logging()
 logger = logging.getLogger("mantis")
 
 ROOT = Path(__file__).resolve().parent.parent

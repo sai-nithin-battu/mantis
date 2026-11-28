@@ -6,34 +6,50 @@ Mantis is an enterprise desk that audits a contract, an invoice, and the policy 
 
 Finance teams receive agreements, supplier invoices, and internal policies as separate PDFs. A rate, a payment term, or a fee can drift between them, and a model that only summarises the pack can invent a quote. Mantis keeps the organisation's evidence in the loop: a discrepancy is verified only when its quote is actually on the named page.
 
-## Multi-agent architecture
+## Mantis v2 hybrid architecture
 
 ```
-PDF pages (PyMuPDF)
+PDF bytes
+    |
+    v
+PyMuPDF full pages
+    |
+    +-- security scan (app/security.py)
+    |       instruction overrides become security_alerts
+    |       page text is wrapped as <untrusted_vendor_document>
+    |
+    +-- policy pages only
+    |       FastEmbed BAAI/bge-small-en-v1.5
+    |       LlamaIndex -> Pinecone (in-memory index when no API key)
+    |
+    v
+LangGraph
+    extractor (Groq GPT-OSS, commercial pages kept whole)
         |
         v
-+------------------+     facts      +------------------+    findings    +---------------------------+
-| Extractor        | -------------> | Auditor          | -------------> | Deterministic verifier    |
-| Groq GPT-OSS     |                | Groq GPT-OSS     |                | Python, no model          |
-+------------------+                +------------------+                +---------------------------+
-                                                                              |
-                                                                              v
-                                                                   verified citations
-                                                                   risk score 0-100
-                                                                   SQLite audit record
+    auditor (retrieved policy clauses added to the prompt)
+        |
+        v
+    deterministic verifier (every quote must be on the named page)
+        |
+        v
+    risk score, verified citations, SQLite audit record
 ```
 
-The primary Groq model is `openai/gpt-oss-120b`. If that model cannot be reached, the client retries on `openai/gpt-oss-20b`. Set `GROQ_MODEL` to choose a different primary model. When `GROQ_API_KEY` is unset, the same graph runs a rules-based review and still verifies citations. The auditor asks for structured discrepancies and, if that fails, parses JSON instead.
+Contracts and invoices are never split, so a pricing table stays on one page. Policy files are the only documents that are chunked and retrieved. The auditor sees those clauses beside the invoice and the contract. The verifier then ignores the model's word and checks each quote against the parsed page.
 
-Contracts and invoices stay whole pages so pricing tables are not split. Procurement policy pages are embedded locally with FastEmbed (`BAAI/bge-small-en-v1.5`) and stored in Pinecone. The auditor retrieves the closest clauses and the verifier still checks every quote against the source page. Without `PINECONE_API_KEY`, retrieval uses an in-memory index.
+The primary Groq model is `openai/gpt-oss-120b`. If that model cannot be reached, the client retries on `openai/gpt-oss-20b`. Set `GROQ_MODEL` to choose a different primary model. When `GROQ_API_KEY` is unset, the same graph runs a rules-based review and still verifies citations. The auditor asks for structured discrepancies and, if that fails, parses JSON instead. Without `PINECONE_API_KEY`, retrieval uses an in-memory index.
 
-Vendor text is scanned for instruction overrides and wrapped as untrusted data before it reaches the model. A match is returned on the audit as `security_alerts`. The labelled packs under `benchmarks/` compare a raw auditor with the verified pipeline, including a mock mode for CI:
+The production layout is in [`infra/terraform/`](infra/terraform/): an encrypted S3 bucket with 7-day expiry, ECS Fargate, CloudWatch logs kept for 14 days, and separate roles for image pull and bucket access. Measured quality, injection resistance, and batch latency are in [`BENCHMARKS.md`](BENCHMARKS.md).
 
 ```bash
 python benchmarks/generate_dataset.py
 python benchmarks/run_eval.py --mock
 python benchmarks/run_security.py --mock
+python benchmarks/run_scale.py
 ```
+
+Drop `--mock` on the eval or security script to score a live model. `run_scale.py` stays local: it parses 10, 50, and 100 synthetic PDFs, embeds the policy pages, and runs the graph with a stand-in model.
 
 ## Tech stack
 
@@ -44,8 +60,10 @@ python benchmarks/run_security.py --mock
 | Contracts | Pydantic v2 |
 | Observability | SQLite (`/api/metrics`: volume, latency, risk, verification rate) |
 | Documents | PyMuPDF |
+| Retrieval | LlamaIndex, FastEmbed, Pinecone |
 | Models | langchain-groq, ChatGroq |
 | Container | Docker |
+| Production | Terraform, ECS Fargate, S3, CloudWatch |
 | CI | GitHub Actions |
 
 ## Quick start
