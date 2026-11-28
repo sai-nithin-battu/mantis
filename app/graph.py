@@ -462,7 +462,13 @@ def extractor_node(state: AuditState) -> dict[str, Any]:
             ),
         }
 
-    tagged, truncated = prepare_tagged_text(pages)
+    commercial_pages = [page for page in pages if not _is_policy_page(page)]
+    policy_pages = [page for page in pages if _is_policy_page(page)]
+    indexed_note = _index_policy_documents(policy_pages)
+    # Pricing tables stay whole. Policy text is retrieved, not split into the
+    # commercial prompt, unless the upload contains no contract or invoice.
+    source_pages = commercial_pages or pages
+    tagged, truncated = prepare_tagged_text(source_pages)
     model = get_chat_model()
     response = model.invoke(
         [
@@ -474,6 +480,8 @@ def extractor_node(state: AuditState) -> dict[str, Any]:
     note = "Extractor: extracted financial figures, payment terms, rates, dates, and policy rules."
     if truncated:
         note += " The source text was shortened to fit the model budget."
+    if indexed_note:
+        note += f" {indexed_note}"
     if getattr(model, "offline", False):
         note += " Rules-based review was used because GROQ_API_KEY is not set."
     elif getattr(model, "used_fallback", False):
@@ -484,16 +492,80 @@ def extractor_node(state: AuditState) -> dict[str, Any]:
     }
 
 
-def _auditor_messages(state: AuditState) -> list[SystemMessage | HumanMessage]:
-    """Build the auditor prompt from the source pages and the extracted facts."""
-    tagged, _truncated = prepare_tagged_text(state.get("pages", []))
+def _is_policy_page(page: dict[str, Any]) -> bool:
+    """Policy files are retrieved. Everything else stays a full page."""
+    from app.policy_index import is_policy_document
+
+    return is_policy_document(str(page.get("document_name", "")))
+
+
+def _index_policy_documents(pages: list[dict[str, Any]]) -> str:
+    """Upsert policy pages. A failure is reported and does not stop the audit."""
+    if not pages:
+        return ""
+    from app.policy_index import index_policy_pages
+
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for page in pages:
+        grouped.setdefault(str(page.get("document_name", "policy")), []).append(page)
+    try:
+        indexed = sum(index_policy_pages(name, group) for name, group in grouped.items())
+    except Exception as exc:
+        return f"Policy indexing failed ({exc.__class__.__name__})."
+    return f"Indexed {indexed} policy page(s) for retrieval."
+
+
+def _commercial_line_items(pages: list[dict[str, Any]]) -> str:
+    """Collect invoice and contract lines used as the policy retrieval query."""
+    tokens = ("£", "net ", "rate", "fee", "invoice", "travel", "hour", "approval", "total")
+    lines: list[str] = []
+    for page in pages:
+        if _is_policy_page(page):
+            continue
+        for raw_line in str(page.get("text", "")).splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            folded = line.casefold()
+            if any(token in folded for token in tokens):
+                lines.append(line)
+    return "\n".join(lines[:40])
+
+
+def _format_policy_clauses(clauses: list[dict[str, Any]]) -> str:
+    """Render retrieved clauses with the same page tags as the parser output."""
+    blocks: list[str] = []
+    for clause in clauses:
+        document_name = clause.get("doc_name") or "policy"
+        page_number = clause.get("page_number", 1)
+        text = str(clause.get("text", "")).strip()
+        if not text:
+            continue
+        blocks.append(f"[document: {document_name} | page: {page_number}]\n{text}")
+    return "\n\n".join(blocks)
+
+
+def _auditor_messages(
+    state: AuditState,
+    policy_clauses: list[dict[str, Any]],
+) -> list[SystemMessage | HumanMessage]:
+    """Build the auditor prompt from commercial pages, facts, and retrieved policy."""
+    pages = state.get("pages", [])
+    commercial_pages = [page for page in pages if not _is_policy_page(page)]
+    tagged, _truncated = prepare_tagged_text(commercial_pages or pages)
     facts = state.get("extracted_facts", "").strip() or "No facts were extracted."
+    retrieved = _format_policy_clauses(policy_clauses)
+    if not retrieved:
+        policy_pages = [page for page in pages if _is_policy_page(page)]
+        retrieved = prepare_tagged_text(policy_pages)[0] if policy_pages else "No policy clauses were retrieved."
     return [
         SystemMessage(content=_AUDITOR_SYSTEM),
         HumanMessage(
             content=(
                 "Extracted facts:\n"
                 f"{facts}\n\n"
+                "Retrieved policy clauses:\n"
+                f"{retrieved}\n\n"
                 "Source documents, with document names and page numbers:\n"
                 f"{tagged}"
             )
@@ -519,13 +591,29 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
         }
 
     llm = get_chat_model()
-    messages = _auditor_messages(state)
+    query = "\n".join(
+        part
+        for part in (
+            state.get("extracted_facts", "").strip(),
+            _commercial_line_items(pages),
+        )
+        if part
+    ) or "procurement policy rates payment terms expenses and approval limits"
+    try:
+        from app.policy_index import retrieve_policy_clauses
+
+        policy_clauses = retrieve_policy_clauses(query, top_k=5)
+    except Exception:
+        policy_clauses = []
+    messages = _auditor_messages(state, policy_clauses)
     try:
         structured = llm.with_structured_output(DiscrepancyBatch)
         discrepancies = _coerce_batch(structured.invoke(messages))
         auditor_note = (
             f"Auditor: structured output produced {len(discrepancies)} discrepancy(ies)."
         )
+        if policy_clauses:
+            auditor_note += f" Retrieved {len(policy_clauses)} policy clause(s)."
         if getattr(llm, "offline", False):
             auditor_note += " Rules-based review was used because GROQ_API_KEY is not set."
         elif getattr(llm, "used_fallback", False):

@@ -10,3 +10,8 @@ python-dotenv
 pytest
 httpx
 fpdf2
+llama-index-core
+llama-index-vector-stores-pinecone
+llama-index-embeddings-fastembed
+fastembed
+pinecone

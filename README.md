@@ -25,6 +25,8 @@ PDF pages (PyMuPDF)
 
 The primary Groq model is `openai/gpt-oss-120b`. If that model cannot be reached, the client retries on `openai/gpt-oss-20b`. Set `GROQ_MODEL` to choose a different primary model. When `GROQ_API_KEY` is unset, the same graph runs a rules-based review and still verifies citations. The auditor asks for structured discrepancies and, if that fails, parses JSON instead.
 
+Contracts and invoices stay whole pages so pricing tables are not split. Procurement policy pages are embedded locally with FastEmbed (`BAAI/bge-small-en-v1.5`) and stored in Pinecone. The auditor retrieves the closest clauses and the verifier still checks every quote against the source page. Without `PINECONE_API_KEY`, retrieval uses an in-memory index.
+
 ## Tech stack
 
 | Layer | Choice |

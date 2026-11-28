@@ -25,6 +25,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("MANTIS_DB_PATH", str(tmp_path / "audits.db"))
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_MODEL", raising=False)
+    monkeypatch.delenv("PINECONE_API_KEY", raising=False)
     monkeypatch.setattr("app.graph._ENV_FILE", tmp_path / "no.env")
     from app.main import app
 
@@ -115,6 +116,41 @@ class _FakeGroq:
 
     def with_structured_output(self, _schema: Any) -> _FakeGroq:
         return self
+
+
+def test_policy_index_retrieves_clauses_without_pinecone(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Indexing and retrieval use the in-memory LlamaIndex fallback when no key is set."""
+    monkeypatch.delenv("PINECONE_API_KEY", raising=False)
+    monkeypatch.setattr("app.graph._ENV_FILE", tmp_path / "no.env")
+    from app.policy_index import (
+        index_policy_pages,
+        reset_local_policy_index,
+        retrieve_policy_clauses,
+    )
+
+    reset_local_policy_index()
+    indexed = index_policy_pages(
+        "procurement_policy.pdf",
+        [
+            {
+                "document_name": "procurement_policy.pdf",
+                "page_number": 1,
+                "text": (
+                    "CFO approval is required for any single invoice over £25,000. "
+                    "Late fees above 2% are banned."
+                ),
+            }
+        ],
+    )
+    assert indexed == 1
+    clauses = retrieve_policy_clauses("What is the maximum late fee?", top_k=3)
+    assert clauses
+    assert clauses[0]["doc_name"] == "procurement_policy.pdf"
+    assert clauses[0]["page_number"] == 1
+    assert "2%" in clauses[0]["text"]
 
 
 def test_sample_audit_is_persisted_and_visible_in_metrics(client: TestClient) -> None:
