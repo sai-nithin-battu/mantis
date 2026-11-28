@@ -385,7 +385,9 @@
         renderMetrics(await metricsResponse.json());
         renderHistory(await auditsResponse.json());
       } catch (error) {
-        setStatus(error.message || "Monitoring could not be loaded.");
+        if (!busy) {
+          setStatus(error.message || "Monitoring could not be loaded.");
+        }
       }
     }
 
@@ -402,10 +404,11 @@
     async function runAudit(request) {
       setBusy(true);
       startedAt = Date.now();
-      setStatus("Auditing documents…");
+      setStatus("Auditing documents...");
       timer = window.setInterval(() => {
+        if (!busy) return;
         const seconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-        setStatus(`Auditing documents… ${seconds}s. Extractor, auditor, and verifier are in progress.`);
+        setStatus(`Auditing documents... ${seconds}s`);
       }, 500);
       try {
         const response = await request();
@@ -421,8 +424,12 @@
           modePill.textContent = "GPT-OSS 120B";
         }
         renderAudit(audit, analysis);
-        setStatus(`Audit ${audit.audit_id} stored. Risk score ${audit.risk_score}.`);
         await refreshMonitoring();
+        if (timer) {
+          window.clearInterval(timer);
+          timer = null;
+        }
+        setStatus("Audit complete.");
       } catch (_error) {
         setStatus("The audit desk could not reach the server.");
       } finally {

@@ -1,49 +1,81 @@
 # Mantis
 
-Enterprise multi-agent financial auditing.
+Mantis is an enterprise desk that audits a contract, an invoice, and the policy that should govern both. It extracts the commercial terms, asks a model to find the mismatches, and then checks every citation against the source page in ordinary Python before a finding is marked verified.
 
-## Phase 1
+## Problem statement
 
-- `app/schemas.py` — Pydantic v2 models for citations, discrepancies, and audit results.
-- `app/parser.py` — PyMuPDF page extraction (`extract_pages_from_pdf`).
-- `app/database.py` — SQLite store (`mantis_audits.db`) with save, fetch, list, and monitoring metrics.
+Finance teams receive agreements, supplier invoices, and internal policies as separate PDFs. A rate, a payment term, or a fee can drift between them, and a model that only summarises the pack can invent a quote. Mantis keeps the organisation's evidence in the loop: a discrepancy is verified only when its quote is actually on the named page.
 
-## Phase 2
+## Multi-agent architecture
 
-- `app/graph.py` — LangGraph pipeline: extractor, auditor, verifier.
-- The extractor and the auditor use `ChatGroq` with `openai/gpt-oss-120b`, falling back to `openai/gpt-oss-20b`. Set `GROQ_MODEL` to override the primary model.
-- The auditor requests structured discrepancies. If that fails, it parses JSON instead.
-- The verifier checks each citation against the source page in Python and scores risk (high 40, medium 15, low 5, capped at 100).
-
-`GROQ_API_KEY` is loaded from the environment or a local `.env` file. It is never hard-coded.
-
-```python
-from app.graph import run_audit_pipeline
-
-run = run_audit_pipeline(pages)
-async for event in run:
-    print(event["step"], event["message"])
-final_state = run.state
+```
+PDF pages (PyMuPDF)
+        |
+        v
++------------------+     facts      +------------------+    findings    +---------------------------+
+| Extractor        | -------------> | Auditor          | -------------> | Deterministic verifier    |
+| Groq GPT-OSS     |                | Groq GPT-OSS     |                | Python, no model          |
++------------------+                +------------------+                +---------------------------+
+                                                                              |
+                                                                              v
+                                                                   verified citations
+                                                                   risk score 0-100
+                                                                   SQLite audit record
 ```
 
-## Phase 3
+The primary Groq model is `openai/gpt-oss-120b`. If that model cannot be reached, the client retries on `openai/gpt-oss-20b`. Set `GROQ_MODEL` to choose a different primary model. When `GROQ_API_KEY` is unset, the same graph runs a rules-based review and still verifies citations. The auditor asks for structured discrepancies and, if that fails, parses JSON instead.
 
-- `scripts/generate_samples.py` writes three PDFs into `sample_docs/`.
-- `app/main.py` serves the audit desk and the API.
-- `app/static/index.html` is the dark-mode desk: drag-and-drop upload, one-click sample audit, findings, and monitoring.
+## Tech stack
 
-When `GROQ_API_KEY` is set, the extractor and the auditor call Groq. When it is not set, the same graph uses a rules-based review and still checks every citation against the page. The desk labels that mode.
+| Layer | Choice |
+| --- | --- |
+| API | FastAPI |
+| Agents | LangGraph |
+| Contracts | Pydantic v2 |
+| Observability | SQLite (`/api/metrics`: volume, latency, risk, verification rate) |
+| Documents | PyMuPDF |
+| Models | langchain-groq, ChatGroq |
+| Container | Docker |
+| CI | GitHub Actions |
 
-## Run locally
+## Quick start
+
+### Local
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 python scripts/generate_samples.py
-uvicorn app.main:app --host 127.0.0.1 --port 8741
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open the audit desk at `http://127.0.0.1:8741`. Optional: put `GROQ_API_KEY` in the environment or a `.env` file.
+Open `http://127.0.0.1:8000`. Optional: export `GROQ_API_KEY`, or put it in a `.env` file that is not committed.
 
-Requires Python 3.11+.
+### Docker
+
+```bash
+docker build -t mantis .
+docker run --rm -p 8000:8000 -e GROQ_API_KEY mantis
+```
+
+The image runs as a non-root user and listens on port 8000. Omit `GROQ_API_KEY` to use the rules-based review.
+
+## API endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | Liveness. Returns `{"status": "ok", "service": "mantis"}`. |
+| `GET` | `/` | Audit desk. |
+| `POST` | `/api/audit` | Audit one or more uploaded PDFs. Returns `201` and an `AuditResponse`. |
+| `POST` | `/api/audit/sample` | Audit the three PDFs in `sample_docs/`. |
+| `GET` | `/api/audits` | Recent audits, newest first. |
+| `GET` | `/api/metrics` | Total audits, average latency, average risk, average citation verification rate. |
+
+## Tests
+
+```bash
+pytest -v
+```
+
+The sample-audit test mocks the Groq client, so CI does not need an API key.
