@@ -11,10 +11,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.11"
 
@@ -22,4 +22,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run the test suite
-        run: pytest -v
+        env:
+          GROQ_API_KEY: ""
+          PINECONE_API_KEY: ""
+        run: PYTHONPATH=. python -m pytest -v

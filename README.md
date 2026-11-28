@@ -103,7 +103,7 @@ The image runs as a non-root user and listens on port 8000. Omit `GROQ_API_KEY` 
 ## Tests
 
 ```bash
-pytest -v
+PYTHONPATH=. python -m pytest -v
 ```
 
 The sample-audit test mocks the Groq client, so CI does not need an API key.
