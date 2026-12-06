@@ -19,6 +19,7 @@ from app.parser import extract_pages_from_pdf
 from app.persistence import repository
 from app.roles import classify_document
 from app.scope import AuditScope, new_audit_id
+from app.telemetry import span, traced
 
 
 def job_root() -> Path:
@@ -42,6 +43,7 @@ def discard_uploads(job_id: str) -> None:
         shutil.rmtree(folder)
 
 
+@traced("document.parse")
 def _pages_for(directory: Path) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
     pages: list[dict[str, Any]] = []
     documents: list[tuple[str, str]] = []
@@ -106,13 +108,14 @@ class LeaseHeartbeat:
 
     def _record_loss(self) -> None:
         try:
-            from app.observe import log_event
+            from app.observe import log_event, note_process
 
+            note_process("lease_losses")
             log_event(
                 "lease_lost",
                 stage="worker",
                 outcome="lease_lost",
-                error_category="worker",
+                error_category="persistence",
             )
         except Exception:
             return
@@ -133,6 +136,22 @@ def run_once(
     fence = int(view.get("fence") or 0)
     beat = LeaseHeartbeat(job_id, owner, fence, interval=heartbeat_interval, url=url)
     beat.start()
+    try:
+        with span("job.execution", job_id=job_id):
+            return _execute_job(directory_for, job_id, owner, fence, beat, url=url)
+    finally:
+        beat.close()
+
+
+def _execute_job(
+    directory_for: Any,
+    job_id: str,
+    owner: str,
+    fence: int,
+    beat: LeaseHeartbeat,
+    *,
+    url: str | None,
+) -> str | None:
     try:
         directory = Path(directory_for(job_id))
         if not directory.is_dir():
@@ -155,7 +174,5 @@ def run_once(
         if outcome == "failed":
             discard_uploads(job_id)
         raise
-    finally:
-        beat.close()
     discard_uploads(job_id)
     return job_id

@@ -33,7 +33,7 @@ _PLACEHOLDER_MARKERS = (
 )
 _MAX_REQUEST_BYTES = 16 * 1024 * 1024 + 64 * 1024
 _PROTECTED_PREFIXES = ("/api/",)
-_PUBLIC_API = frozenset({"/health"})
+_PUBLIC_API = frozenset({"/health", "/health/operations"})
 _DOC_PATHS = frozenset({"/docs", "/redoc", "/openapi.json"})
 _RATE_LOCK = threading.Lock()
 _RATE_HITS: list[float] = []

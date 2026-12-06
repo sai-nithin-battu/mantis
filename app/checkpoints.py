@@ -1,85 +1,242 @@
-"""Process-local LangGraph checkpoints, with a SQLite copy for restart.
+"""In-memory graph checkpoints, with an optional versioned JSON file.
 
-Job status stays in the job store. This file does not record queued, running,
-or completed. ``langgraph-checkpoint-sqlite`` is not installed. The saver below
-is ``InMemorySaver`` plus a SQLite blob written by this process. Loading a
-file that this process did not write is rejected.
+LangGraph's supported saver for this process is ``InMemorySaver``. A file
+written by an older build stored that memory with ``pickle``. This module
+does not load those files and does not delete them. A new file uses schema
+version 1: JSON, a SHA-256 of the body, and mode ``0o600``. A body that
+contains a pickle payload is rejected before it is stored or restored.
 
-A checkpoint is addressed by the audit id used as ``thread_id``. A read that
-names a different audit id returns nothing.
+Restart recovery works only for a file this schema wrote. Resume inside one
+process uses the in-memory saver and does not read the file again.
 """
 
 from __future__ import annotations
 
-import pickle
-import sqlite3
+import base64
+import hashlib
+import json
+import os
+import threading
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import ChannelVersions, Checkpoint, CheckpointMetadata
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+
+SCHEMA_VERSION = 1
+_SQLITE_HEADER = b"SQLite format 3"
+
+
+class CheckpointRejected(ValueError):
+    """The checkpoint file was not loaded. The file is left in place."""
+
+
+def _typed_out(value: tuple[str, bytes]) -> dict[str, str]:
+    kind, payload = value
+    if kind == "pickle" or kind.startswith("pickle"):
+        raise CheckpointRejected("A pickle checkpoint payload is not stored.")
+    return {"type": kind, "data": base64.b64encode(payload).decode("ascii")}
+
+
+def _typed_in(value: dict[str, Any]) -> tuple[str, bytes]:
+    kind = str(value.get("type") or "")
+    if kind == "pickle" or "pickle" in kind:
+        raise CheckpointRejected("A pickle checkpoint payload is not loaded.")
+    try:
+        payload = base64.b64decode(str(value.get("data") or ""), validate=True)
+    except Exception as exc:
+        raise CheckpointRejected("The checkpoint payload is not valid base64.") from exc
+    return kind, payload
 
 
 class AuditCheckpointer(InMemorySaver):
-    """In-memory checkpoints mirrored to one SQLite file."""
+    """Save one audit's graph pause in memory and, when safe, as JSON."""
 
     def __init__(self, path: str | Path) -> None:
-        super().__init__()
+        super().__init__(serde=JsonPlusSerializer(pickle_fallback=False))
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._load()
+        self.persistent = False
+        self.load_error: str | None = None
+        self._file_lock = threading.Lock()
+        try:
+            self._load()
+            self.persistent = True
+        except CheckpointRejected as exc:
+            self.persistent = False
+            self.load_error = str(exc)
 
-    def put(self, config: RunnableConfig, checkpoint: Any, metadata: Any, new_versions: Any) -> RunnableConfig:
-        saved = super().put(config, checkpoint, metadata, new_versions)
-        self._dump()
-        return saved
+    def put(
+        self,
+        config: dict[str, Any],
+        checkpoint: Checkpoint,
+        metadata: CheckpointMetadata,
+        new_versions: ChannelVersions,
+    ) -> dict[str, Any]:
+        """Save in memory, then write schema version 1 if the payload is safe."""
+        with self._file_lock:
+            stored = super().put(config, checkpoint, metadata, new_versions)
+            self._write()
+        return stored
 
-    def put_writes(self, config: RunnableConfig, writes: Any, task_id: str, task_path: str = "") -> None:
-        super().put_writes(config, writes, task_id, task_path)
-        self._dump()
-
-    def discard(self, audit_id: str) -> None:
-        """Delete one audit's checkpoints. Other audits stay."""
-        self.storage.pop(audit_id, None)
-        stale_writes = [key for key in self.writes if key[0] == audit_id]
-        for key in stale_writes:
-            self.writes.pop(key, None)
-        stale_blobs = [key for key in self.blobs if key[0] == audit_id]
-        for key in stale_blobs:
-            self.blobs.pop(key, None)
-        self._dump()
+    def put_writes(self, config: dict[str, Any], writes: Any, task_id: str, task_path: str = "") -> None:
+        """Record pending writes in memory and in the JSON file."""
+        with self._file_lock:
+            super().put_writes(config, writes, task_id, task_path)
+            self._write()
 
     def holds(self, audit_id: str) -> bool:
-        return audit_id in self.storage
+        """True when this process has a checkpoint for the audit."""
+        return audit_id in self.storage and bool(self.storage[audit_id])
 
-    def _dump(self) -> None:
-        payload = pickle.dumps(
-            {"storage": dict(self.storage), "writes": dict(self.writes), "blobs": dict(self.blobs)}
+    def discard(self, audit_id: str) -> None:
+        """Drop one audit from memory and rewrite the file without it."""
+        self.storage.pop(audit_id, None)
+        self.writes = defaultdict(
+            dict,
+            {key: value for key, value in self.writes.items() if key[0] != audit_id},
         )
-        with sqlite3.connect(self.path) as connection:
-            connection.execute("CREATE TABLE IF NOT EXISTS graph_checkpoint (id INTEGER PRIMARY KEY, payload BLOB)")
-            connection.execute("DELETE FROM graph_checkpoint")
-            connection.execute("INSERT INTO graph_checkpoint (payload) VALUES (?)", (payload,))
+        self.blobs = {key: value for key, value in self.blobs.items() if key[0] != audit_id}
+        self._save()
+
+    def _export(self) -> dict[str, Any]:
+        threads: dict[str, Any] = {}
+        for thread_id, namespaces in self.storage.items():
+            exported_ns: dict[str, Any] = {}
+            for namespace, checkpoints in namespaces.items():
+                exported_ns[namespace] = {
+                    checkpoint_id: {
+                        "checkpoint": _typed_out(checkpoint),
+                        "metadata": _typed_out(metadata),
+                        "parent": parent,
+                    }
+                    for checkpoint_id, (checkpoint, metadata, parent) in checkpoints.items()
+                }
+            threads[thread_id] = exported_ns
+        writes: list[dict[str, Any]] = []
+        for (thread_id, namespace, checkpoint_id), tasks in self.writes.items():
+            for (task_id, index), (task, channel, value, task_path) in tasks.items():
+                writes.append(
+                    {
+                        "thread_id": thread_id,
+                        "namespace": namespace,
+                        "checkpoint_id": checkpoint_id,
+                        "task_id": task_id,
+                        "index": index,
+                        "task": task,
+                        "channel": channel,
+                        "value": _typed_out(value),
+                        "task_path": task_path,
+                    }
+                )
+        blobs = [
+            {
+                "thread_id": thread_id,
+                "namespace": namespace,
+                "channel": channel,
+                "version": version,
+                "value": _typed_out(value),
+            }
+            for (thread_id, namespace, channel, version), value in self.blobs.items()
+        ]
+        return {"schema_version": SCHEMA_VERSION, "threads": threads, "writes": writes, "blobs": blobs}
+
+    def _save(self) -> None:
+        with self._file_lock:
+            self._write()
+
+    def _write(self) -> None:
+        body = self._export()
+        raw = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        envelope = {
+            "schema_version": SCHEMA_VERSION,
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "body": body,
+        }
+        temporary = self.path.with_name(self.path.name + f".{os.getpid()}.tmp")
+        temporary.write_text(json.dumps(envelope), encoding="utf-8")
+        os.chmod(temporary, 0o600)
+        temporary.replace(self.path)
+        os.chmod(self.path, 0o600)
+        self.persistent = True
+        self.load_error = None
 
     def _load(self) -> None:
         if not self.path.is_file():
             return
-        with sqlite3.connect(self.path) as connection:
-            row = connection.execute(
-                "SELECT payload FROM graph_checkpoint ORDER BY id DESC LIMIT 1"
-            ).fetchone()
-        if row is None:
-            return
-        loaded = pickle.loads(row[0])
-        if not isinstance(loaded, dict) or "storage" not in loaded:
-            raise ValueError("The checkpoint file is not a Mantis graph checkpoint.")
-        self.storage.update(loaded.get("storage") or {})
-        self.writes.update(loaded.get("writes") or {})
-        self.blobs.update(loaded.get("blobs") or {})
+        raw_bytes = self.path.read_bytes()
+        if raw_bytes.startswith(_SQLITE_HEADER) or raw_bytes.startswith(b"\x80"):
+            raise CheckpointRejected(
+                "A legacy pickle checkpoint was not loaded. The file was not deleted."
+            )
+        try:
+            envelope = json.loads(raw_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise CheckpointRejected("The checkpoint file is not schema version 1 JSON.") from exc
+        if not isinstance(envelope, dict) or envelope.get("schema_version") != SCHEMA_VERSION:
+            raise CheckpointRejected("The checkpoint schema version is not supported.")
+        body = envelope.get("body")
+        if not isinstance(body, dict):
+            raise CheckpointRejected("The checkpoint body is missing.")
+        raw = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        digest = hashlib.sha256(raw).hexdigest()
+        if digest != envelope.get("sha256"):
+            raise CheckpointRejected("The checkpoint checksum does not match the body.")
+        self._import(body)
+
+    def _import(self, body: dict[str, Any]) -> None:
+        storage: dict[str, dict[str, dict[str, Any]]] = {}
+        for thread_id, namespaces in (body.get("threads") or {}).items():
+            if not isinstance(namespaces, dict):
+                raise CheckpointRejected("The checkpoint thread table is invalid.")
+            storage[str(thread_id)] = {}
+            for namespace, checkpoints in namespaces.items():
+                if not isinstance(checkpoints, dict):
+                    raise CheckpointRejected("The checkpoint namespace is invalid.")
+                storage[str(thread_id)][str(namespace)] = {}
+                for checkpoint_id, row in checkpoints.items():
+                    if not isinstance(row, dict):
+                        raise CheckpointRejected("A checkpoint row is invalid.")
+                    storage[str(thread_id)][str(namespace)][str(checkpoint_id)] = (
+                        _typed_in(row.get("checkpoint") or {}),
+                        _typed_in(row.get("metadata") or {}),
+                        row.get("parent"),
+                    )
+        writes: dict[tuple[str, str, str], dict[tuple[str, int], tuple[Any, ...]]] = {}
+        for row in body.get("writes") or []:
+            if not isinstance(row, dict):
+                raise CheckpointRejected("A checkpoint write is invalid.")
+            key = (str(row.get("thread_id")), str(row.get("namespace")), str(row.get("checkpoint_id")))
+            writes.setdefault(key, {})[(str(row.get("task_id")), int(row.get("index") or 0))] = (
+                str(row.get("task") or ""),
+                str(row.get("channel") or ""),
+                _typed_in(row.get("value") or {}),
+                str(row.get("task_path") or ""),
+            )
+        blobs: dict[tuple[str, str, str, str | int], tuple[str, bytes]] = {}
+        for row in body.get("blobs") or []:
+            if not isinstance(row, dict):
+                raise CheckpointRejected("A checkpoint blob is invalid.")
+            blobs[
+                (
+                    str(row.get("thread_id")),
+                    str(row.get("namespace")),
+                    str(row.get("channel")),
+                    row.get("version"),
+                )
+            ] = _typed_in(row.get("value") or {})
+        self.storage = defaultdict(lambda: defaultdict(dict), storage)
+        self.writes = defaultdict(dict, writes)
+        self.blobs = blobs
 
 
 def read_checkpoint(saver: AuditCheckpointer, audit_id: str, requester: str) -> bool:
-    """True when this requester may see the checkpoint. A mismatch sees nothing."""
+    """True when the requester is this audit and a checkpoint is held.
+
+    Another audit id cannot read this checkpoint.
+    """
     if requester != audit_id:
         return False
     return saver.holds(audit_id)

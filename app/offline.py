@@ -346,6 +346,11 @@ class OfflineReviewer:
     """Local replacement for ChatGroq. ``offline`` is always true."""
 
     offline: bool = True
+    execution_mode: str = "offline"
+    provider: str = "offline"
+    llm_inference: bool = False
+    degraded: bool = False
+    active_model: str = "rules"
 
     def invoke(self, messages: Any) -> Any:
         """Return extracted facts, or JSON when the auditor asks for a fallback."""

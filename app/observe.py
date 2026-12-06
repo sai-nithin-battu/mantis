@@ -54,7 +54,15 @@ _ERROR_CATEGORIES = frozenset(
         "internal",
     }
 )
-_LOCK = threading.Lock()
+_LOCK = threading.RLock()
+_GAUGE_SET: set[str] = set()
+_DURATIONS: dict[str, list[int]] = {
+    "job": [],
+    "retrieval": [],
+    "model": [],
+    "verification": [],
+    "parse": [],
+}
 _PROCESS = {
     "audits_started": 0,
     "audits_succeeded": 0,
@@ -70,6 +78,17 @@ _PROCESS = {
     "input_tokens": 0,
     "output_tokens": 0,
     "total_tokens": 0,
+    "expected_rejections": 0,
+    "retries": 0,
+    "verified_findings": 0,
+    "unverified_findings": 0,
+    "review_pending": 0,
+    "context_limited": 0,
+    "context_incomplete": 0,
+    "lease_losses": 0,
+    "interrupted_jobs": 0,
+    "exporter_failures": 0,
+    "queue_depth": 0,
 }
 
 
@@ -229,6 +248,40 @@ def note_process(name: str, amount: int = 1) -> None:
         _PROCESS[name] += amount
 
 
+def note_duration(name: str, duration_ms: int) -> None:
+    """Record one stage duration. An empty list means no measurement, not zero."""
+    if name not in _DURATIONS or duration_ms < 0:
+        return
+    with _LOCK:
+        bucket = _DURATIONS[name]
+        bucket.append(duration_ms)
+        if len(bucket) > 200:
+            del bucket[0]
+
+
+def set_gauge(name: str, value: int) -> None:
+    """Set a process gauge such as queue depth. This is not a counter."""
+    if name not in _PROCESS or value < 0:
+        return
+    with _LOCK:
+        _GAUGE_SET.add(name)
+        _PROCESS[name] = value
+
+
+def duration_summary(name: str) -> dict[str, object]:
+    """Summarise one duration list. No samples stay null rather than zero."""
+    with _LOCK:
+        values = list(_DURATIONS.get(name, []))
+    if not values:
+        return {"count": 0, "median_ms": None, "note": "no measurements in this process"}
+    ordered = sorted(values)
+    median = ordered[(len(ordered) - 1) // 2]
+    note = "sample below 20; do not treat this as a service level"
+    if len(values) >= 20:
+        note = "process sample"
+    return {"count": len(values), "median_ms": median, "note": note}
+
+
 def record_usage(usage: dict[str, Any] | None, *, provider: str) -> str:
     """Count one inference. Missing usage stays unavailable, not zero."""
     note_process("inference_requests")
@@ -255,6 +308,9 @@ def reset_process_metrics() -> None:
     with _LOCK:
         for key in _PROCESS:
             _PROCESS[key] = 0
+        for key in _DURATIONS:
+            _DURATIONS[key].clear()
+        _GAUGE_SET.clear()
 
 
 def process_snapshot() -> dict[str, object]:
@@ -265,6 +321,7 @@ def process_snapshot() -> dict[str, object]:
     """
     with _LOCK:
         values = dict(_PROCESS)
+        gauges = set(_GAUGE_SET)
     started = int(values["audits_started"])
     succeeded = int(values["audits_succeeded"])
     reported = int(values["inferences_with_usage"])
@@ -298,10 +355,24 @@ def process_snapshot() -> dict[str, object]:
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
         "total_tokens": total_tokens,
+        "expected_rejections": int(values["expected_rejections"]),
+        "retries": int(values["retries"]),
+        "verified_findings": int(values["verified_findings"]),
+        "unverified_findings": int(values["unverified_findings"]),
+        "review_pending": int(values["review_pending"]),
+        "context_limited": int(values["context_limited"]),
+        "context_incomplete": int(values["context_incomplete"]),
+        "lease_losses": int(values["lease_losses"]),
+        "interrupted_jobs": int(values["interrupted_jobs"]),
+        "exporter_failures": int(values["exporter_failures"]),
+        "queue_depth": None if "queue_depth" not in gauges else int(values["queue_depth"]),
+        "durations": {name: duration_summary(name) for name in ("job", "retrieval", "model", "verification", "parse")},
         "note": (
             "These counters die with the process. "
             "They are not the provider's remaining free-tier quota. "
-            "token_usage is unavailable unless every inference in this process reported tokens."
+            "token_usage is unavailable unless every inference in this process reported tokens. "
+            "A duration with no samples is missing, not a measured zero. "
+            "Samples below 20 are too small for a latency target."
         ),
     }
 

@@ -23,6 +23,8 @@ from typing import Any
 import fcntl
 
 from dotenv import load_dotenv
+
+from app.telemetry import traced
 from llama_index.core import Document, StorageContext, VectorStoreIndex
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.embeddings.fastembed import FastEmbedEmbedding
@@ -449,6 +451,7 @@ def _keep_clause(clause: dict[str, Any], scope: AuditScope) -> bool:
     return True
 
 
+@traced("document.indexing")
 def index_policy_pages(doc_name: str, pages: list[dict[str, Any]], scope: AuditScope) -> int:
     """Chunk one policy into this audit's index.
 

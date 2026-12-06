@@ -150,6 +150,12 @@ class AuditState(TypedDict, total=False):
     node_visits: int
     workflow_status: str
     enable_interrupt: bool
+    execution_mode: str
+    inference_provider: str
+    degraded: bool
+    prompt_id: str
+    prompt_version: str
+    prompt_checksum: str
 
 
 class DiscrepancyBatch(BaseModel):
@@ -180,36 +186,38 @@ def resolve_groq_models() -> tuple[str, str | None]:
 
 
 def _should_fallback(exc: BaseException) -> bool:
-    """True when another Groq model should be tried for this failure."""
-    status = getattr(exc, "status_code", None)
-    if status is None:
-        response = getattr(exc, "response", None)
-        status = getattr(response, "status_code", None)
-    if status in {404, 408, 429, 500, 502, 503, 504}:
-        return True
-    message = str(exc).lower()
-    return any(
-        marker in message
-        for marker in (
-            "model_not_found",
-            "model_decommissioned",
-            "does not exist",
-            "decommissioned",
-            "over capacity",
-            "rate limit",
-        )
-    )
+    """True when the allowlisted secondary Groq model should be tried.
+
+    Authentication and quota failures are not retried and do not switch model.
+    The secondary model is still Groq. This does not call a different vendor.
+    """
+    from app.gateway import classify_failure
+
+    return classify_failure(exc) in {"timeout", "rate_limit", "unavailable"}
 
 
 def _build_groq(model: str, api_key: str) -> ChatGroq:
-    """Build one ChatGroq client. The key is passed through and never logged."""
+    """Build one ChatGroq client. The key is passed through and never logged.
+
+    The SDK retry count is zero. Retries are decided by the gateway.
+    """
+    raw_limit = (os.getenv("MANTIS_MAX_OUTPUT_TOKENS") or "1024").strip()
+    raw_timeout = (os.getenv("MANTIS_MODEL_TIMEOUT") or "30").strip()
+    try:
+        output_limit = max(1, int(raw_limit))
+    except ValueError:
+        output_limit = 1024
+    try:
+        timeout = float(raw_timeout)
+    except ValueError:
+        timeout = 30.0
     return ChatGroq(
         model=model,
         groq_api_key=api_key,
         temperature=0,
-        max_retries=1,
-        request_timeout=90.0,
-        max_tokens=8192,
+        max_retries=0,
+        request_timeout=timeout,
+        max_tokens=output_limit,
     )
 
 
@@ -268,22 +276,15 @@ class GroqModelRouter:
 
 
 def get_chat_model() -> GroqModelRouter | Any:
-    """Build the Groq client, or the rules-based stand-in when no key is set.
+    """Return the model selected by the gateway.
 
-    The stand-in sets ``offline`` to true. A configured key uses
-    ``openai/gpt-oss-120b`` unless ``GROQ_MODEL`` overrides it, and automatically
-    retries on ``openai/gpt-oss-20b`` when the primary model cannot be reached.
+    The default is the rules reviewer. Hosted Groq runs only when live
+    inference is switched on and the model is allowlisted.
     """
     load_project_env()
-    api_key = os.getenv("GROQ_API_KEY")
-    if not api_key or not api_key.strip():
-        from app.offline import OfflineReviewer
+    from app.gateway import build_model
 
-        return OfflineReviewer()
-    primary_name, fallback_name = resolve_groq_models()
-    primary = _build_groq(primary_name, api_key)
-    fallback = _build_groq(fallback_name, api_key) if fallback_name else None
-    return GroqModelRouter(primary, fallback, primary_name, fallback_name)
+    return build_model()
 
 
 def format_tagged_pages(pages: list[dict[str, Any]]) -> str:
@@ -594,27 +595,120 @@ def verify_discrepancies(
     return verified, calculate_risk_score(verified)
 
 
+_MONEY = re.compile(r"£\s*[\d,]+(?:\.\d+)?")
+
+
+def _page_text(pages: list[dict[str, Any]], document_name: str, page_number: int) -> str | None:
+    """Return the verifier's copy of one page, or None when that page is absent."""
+    for page in pages:
+        if str(page.get("document_name") or "") != document_name:
+            continue
+        try:
+            number = int(page.get("page_number"))  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            continue
+        if number == page_number:
+            return str(page.get("text") or "")
+    return None
+
+
+def context_evidence_notes(
+    omitted: list[dict[str, Any]],
+    pages: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Classify each omitted reference without copying its text into the note.
+
+    ``omitted_from_model`` means the clause was left out of the prompt.
+    ``available_to_verifier`` means the uploaded page is still in ``pages``.
+    ``unavailable_to_verifier`` means the verifier cannot read that page.
+    """
+    notes: list[dict[str, Any]] = []
+    for item in omitted:
+        document_name = str(item.get("document_name") or "")
+        try:
+            page_number = int(item.get("page_number") or 0)
+        except (TypeError, ValueError):
+            page_number = 0
+        if page_number < 1:
+            continue
+        available = _page_text(pages, document_name, page_number) is not None
+        notes.append(
+            {
+                "document_name": document_name,
+                "page_number": page_number,
+                "model": "omitted_from_model",
+                "verifier": "available_to_verifier" if available else "unavailable_to_verifier",
+            }
+        )
+    return notes
+
+
+def _financial(finding: Discrepancy) -> bool:
+    if finding.calculation is not None:
+        return True
+    category = (finding.category or "").casefold()
+    return category in {"pricing", "duplicate_payment", "unapproved_spend", "overbilling"}
+
+
+def _amounts(text: str) -> set[str]:
+    return {item.replace(",", "").replace(" ", "") for item in _MONEY.findall(text)}
+
+
 def withhold_incomplete_context(
     findings: list[Discrepancy],
     omitted: list[dict[str, Any]],
     incomplete: bool,
+    pages: list[dict[str, Any]] | None = None,
 ) -> list[Discrepancy]:
-    """Drop confirmation when a cited page was left out of the inference context.
+    """Require review when omitted evidence can still undermine a confirmed amount.
 
-    Findings that do not cite an omitted page keep the verifier's decision.
-    The original summary and citations stay on the finding.
+    A finding stays verified when the deterministic verifier has the omitted
+    page and that page does not state a different amount. A financial finding
+    loses confirmation when the omitted page is missing from the verifier, or
+    when that page states a different sterling amount. Unrelated omitted text
+    does not remove a confirmation the verifier can establish on its own.
     """
     if not incomplete or not omitted:
         return findings
-    keys = {
-        (str(item.get("document_name") or ""), int(item.get("page_number") or 0))
-        for item in omitted
-        if int(item.get("page_number") or 0) >= 1
-    }
+    source = pages or []
+    notes = context_evidence_notes(omitted, source)
+    if not notes:
+        return findings
+    unavailable = [note for note in notes if note["verifier"] == "unavailable_to_verifier"]
+    conflicting: set[tuple[str, int]] = set()
+    for note in notes:
+        if note["verifier"] != "available_to_verifier":
+            continue
+        text = _page_text(source, note["document_name"], note["page_number"]) or ""
+        if _amounts(text):
+            conflicting.add((note["document_name"], note["page_number"]))
     updated: list[Discrepancy] = []
     for finding in findings:
-        cited = {(citation.document_name, citation.page_number) for citation in finding.citations}
-        if finding.finding_state != "verified" or not cited.intersection(keys):
+        if finding.finding_state != "verified" or not _financial(finding):
+            updated.append(finding)
+            continue
+        reason = ""
+        if unavailable:
+            reason = (
+                "Insufficient evidence: a page omitted from the model context "
+                "is also unavailable to the verifier."
+            )
+        else:
+            cited_amounts: set[str] = set()
+            if finding.calculation is not None and finding.calculation.amount is not None:
+                cited_amounts.add(f"£{finding.calculation.amount}")
+            for citation in finding.citations:
+                cited_amounts.update(_amounts(citation.quote))
+            for document_name, page_number in conflicting:
+                text = _page_text(source, document_name, page_number) or ""
+                extra = _amounts(text) - cited_amounts
+                if extra:
+                    reason = (
+                        "Unresolved evidence conflict: omitted context states a "
+                        "sterling amount the finding does not account for."
+                    )
+                    break
+        if not reason:
             updated.append(finding)
             continue
         calculation = finding.calculation
@@ -625,7 +719,7 @@ def withhold_incomplete_context(
                     "amount": None,
                     "currency": None,
                     "effect": "review",
-                    "review_reason": "Evidence from this page did not fit in the inference context.",
+                    "review_reason": reason,
                 }
             )
         updated.append(
@@ -634,7 +728,7 @@ def withhold_incomplete_context(
                     "finding_state": "unverified",
                     "verified": False,
                     "impact_confirmed": False,
-                    "review_reason": "Insufficient context: a cited page was omitted from the inference context.",
+                    "review_reason": reason,
                     "calculation": calculation,
                 }
             )
@@ -646,7 +740,7 @@ def _record_inference(model: Any, response: Any, stage: str, started: float) -> 
     """Log one completed model call without its prompt or response text."""
     from app.observe import elapsed_ms, log_event, note_process, record_usage, usage_from_message
 
-    provider = "offline" if getattr(model, "offline", False) else "groq"
+    provider = str(getattr(model, "provider", None) or ("offline" if getattr(model, "offline", False) else "groq"))
     fallback = "primary"
     if provider == "offline":
         note_process("fallbacks")
@@ -745,8 +839,10 @@ def extractor_node(state: AuditState) -> dict[str, Any]:
         note += f" {indexed_note}"
     if alerts:
         note += f" Security: {len(alerts)} instruction-override pattern(s) were found and logged."
-    if getattr(model, "offline", False):
-        note += " Rules-based review was used because GROQ_API_KEY is not set."
+    if getattr(model, "degraded", False):
+        note += " Degraded audit: the rules reviewer ran after the model path failed. This is not a successful model inference."
+    elif getattr(model, "offline", False) or getattr(model, "llm_inference", True) is False:
+        note += " Rules-based review was used. This is not a successful model inference."
     elif getattr(model, "used_fallback", False):
         note += f" The request used {model.active_model} after the primary model failed."
     catalog: list[dict[str, Any]] = []
@@ -941,14 +1037,20 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
                 error_category="retrieval",
             )
         else:
-            policy_clauses = retrieve_policy_clauses(query, scope, top_k=5)
+            from app.telemetry import span
+
+            with span("retrieval", audit_id=str(state.get("audit_id") or "")):
+                policy_clauses = retrieve_policy_clauses(query, scope, top_k=5)
             retrieval_status = "observed"
             retrieval_observations = public_observations(policy_clauses)
     except Exception:
         policy_clauses = []
         retrieval_status = "unavailable"
         retrieval_observations = []
-    messages, packed = _auditor_messages(state, policy_clauses)
+    from app.telemetry import span as _span
+
+    with _span("context.construction", audit_id=str(state.get("audit_id") or "")):
+        messages, packed = _auditor_messages(state, policy_clauses)
     attempts = int(state.get("model_attempts") or 0)
     model_failed = False
     context_limited = packed.character_limited
@@ -957,7 +1059,15 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
         structured = llm.with_structured_output(DiscrepancyBatch)
         attempts += 1
         auditor_started = time.perf_counter()
-        discrepancies = _coerce_batch(structured.invoke(messages))
+        from app.telemetry import span as _model_span
+
+        with _model_span(
+            "model.inference",
+            provider=str(getattr(llm, "provider", "")),
+            execution_mode=str(getattr(llm, "execution_mode", "offline")),
+            audit_id=str(state.get("audit_id") or ""),
+        ):
+            discrepancies = _coerce_batch(structured.invoke(messages))
         _record_inference(llm, discrepancies, "auditor", auditor_started)
         auditor_note = (
             f"Auditor: structured output produced {len(discrepancies)} discrepancy(ies)."
@@ -968,8 +1078,10 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
             auditor_note += " Context limit: lower-ranked clauses were not sent to the model."
         if context_incomplete:
             auditor_note += " Essential evidence did not fit. Affected findings stay in review."
-        if getattr(llm, "offline", False):
-            auditor_note += " Rules-based review was used because GROQ_API_KEY is not set."
+        if getattr(llm, "degraded", False):
+            auditor_note += " Degraded audit: the rules reviewer ran after the model path failed. This is not a successful model inference."
+        elif getattr(llm, "offline", False) or getattr(llm, "llm_inference", True) is False:
+            auditor_note += " Rules-based review was used. This is not a successful model inference."
         elif getattr(llm, "used_fallback", False):
             auditor_note += f" The request used {llm.active_model} after the primary model failed."
         log = _append_log(state, auditor_note)
@@ -999,7 +1111,10 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
                 [*messages, HumanMessage(content=_JSON_FALLBACK_INSTRUCTION)],
                 "auditor",
             )
-            discrepancies, skipped = parse_discrepancy_payload(_message_text(response))
+            from app.telemetry import span as _validation_span
+
+            with _validation_span("structured.validation", audit_id=str(state.get("audit_id") or "")):
+                discrepancies, skipped = parse_discrepancy_payload(_message_text(response))
             fallback_note = (
                 f"Auditor: JSON fallback produced {len(discrepancies)} discrepancy(ies)."
             )
@@ -1014,9 +1129,26 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
                 f"({fallback_exc.__class__.__name__}). No discrepancies were recorded."
             )
 
+    from app.prompts import AUDITOR_ID, describe
+
+    prompt = describe(AUDITOR_ID, model=str(getattr(llm, "active_model", "rules")))
+    if context_limited:
+        from app.observe import note_process
+
+        note_process("context_limited")
+    if context_incomplete:
+        from app.observe import note_process as _note_context
+
+        _note_context("context_incomplete")
     return {
         "raw_discrepancies": [item.model_dump() for item in discrepancies],
         "retrieval_status": retrieval_status,
+        "execution_mode": str(getattr(llm, "execution_mode", "offline")),
+        "inference_provider": str(getattr(llm, "provider", "offline")),
+        "degraded": bool(getattr(llm, "degraded", False)),
+        "prompt_id": prompt["prompt_id"],
+        "prompt_version": prompt["prompt_version"],
+        "prompt_checksum": prompt["prompt_checksum"],
         "retrieval_observations": retrieval_observations,
         "context_limited": context_limited,
         "context_incomplete": context_incomplete,
@@ -1034,15 +1166,26 @@ def verifier_node(state: AuditState) -> dict[str, Any]:
     """Confirm each citation against the source pages and set the risk score."""
     raw = list(state.get("raw_discrepancies", []))
     verify_started = time.perf_counter()
-    verified, _score = verify_discrepancies(state.get("pages", []), raw)
+    from app.telemetry import span
+
+    with span("citation.verification", audit_id=str(state.get("audit_id") or "")):
+        verified, _score = verify_discrepancies(state.get("pages", []), raw)
     verified = withhold_incomplete_context(
         verified,
         list(state.get("omitted_evidence") or []),
         bool(state.get("context_incomplete")),
+        list(state.get("pages") or []),
     )
-    risk_score = calculate_risk_score(verified)
-    from app.observe import elapsed_ms, log_event
+    with span("financial.calculation", audit_id=str(state.get("audit_id") or "")):
+        risk_score = calculate_risk_score(verified)
+    from app.observe import elapsed_ms, log_event, note_duration, note_process
 
+    note_duration("verification", elapsed_ms(verify_started))
+    for item in verified:
+        if item.finding_state == "verified":
+            note_process("verified_findings")
+        else:
+            note_process("unverified_findings")
     log_event(
         "citation_verification_completed",
         stage="verifier",
@@ -1146,9 +1289,13 @@ def review_node(state: AuditState) -> dict[str, Any]:
     A resume value is stored beside the automated decision. It does not change
     ``finding_state`` to verified.
     """
+    from app.observe import note_process
     from app.review import review_packet, store_review
+    from app.telemetry import span
 
-    packet = review_packet(state)
+    with span("human.review", audit_id=str(state.get("audit_id") or "")):
+        packet = review_packet(state)
+    note_process("review_pending")
     if state.get("enable_interrupt"):
         from langgraph.types import interrupt
 

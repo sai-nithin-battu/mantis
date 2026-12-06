@@ -21,6 +21,7 @@ from app.persistence.models import (
     StoredReview,
 )
 from app.persistence.session import ensure_schema, session_scope
+from app.telemetry import traced
 
 ALLOWED: dict[str, set[str]] = {
     "queued": {"running"},
@@ -52,6 +53,7 @@ def _require(current: str, target: str) -> None:
         raise TransitionError(f"Cannot move a job from {current} to {target}.")
 
 
+@traced("job.submission")
 def enqueue(
     idempotency_key: str | None = None,
     content_sha256: str | None = None,
@@ -188,6 +190,7 @@ def _held(job: Job, owner: str, fence: int) -> None:
         raise FenceError("The lease has expired.")
 
 
+@traced("persistence")
 def complete(
     job_id: str,
     audit_id: str,
@@ -276,6 +279,55 @@ def fail(job_id: str, category: str, *, owner: str, fence: int, url: str | None 
         job.error_category = category[:80]
         job.updated_at = _now()
         return "failed"
+
+
+def published_audit(audit_id: str, *, url: str | None = None) -> dict[str, Any] | None:
+    """Return one stored audit for a trusted reader.
+
+    The result lists document names, finding states, page references, and the
+    calculation amount. It does not include PDF bytes, prompts, credentials,
+    or rows from any other audit.
+    """
+    with session_scope(url) as session:
+        audit = session.get(StoredAudit, audit_id)
+        if audit is None:
+            return None
+        job = session.get(Job, audit.job_id) if audit.job_id else None
+        documents = session.scalars(select(StoredDocument).where(StoredDocument.audit_id == audit_id)).all()
+        findings = session.scalars(select(StoredFinding).where(StoredFinding.audit_id == audit_id)).all()
+        published_findings: list[dict[str, Any]] = []
+        for finding in findings:
+            evidence = [
+                {"document_name": item.document_name, "page_number": item.page_number}
+                for item in finding.evidence
+            ]
+            calculation = None
+            if finding.calculation is not None:
+                amount = finding.calculation.amount
+                calculation = {
+                    "amount": None if amount is None else str(amount),
+                    "currency": finding.calculation.currency,
+                    "effect": finding.calculation.effect,
+                }
+            published_findings.append(
+                {
+                    "summary": finding.summary,
+                    "finding_state": finding.finding_state,
+                    "evidence": evidence,
+                    "calculation": calculation,
+                }
+            )
+        return {
+            "audit_id": audit.id,
+            "status": audit.status,
+            "documents": [
+                {"document_name": item.document_name, "role": item.role} for item in documents
+            ],
+            "findings": published_findings,
+            "job": None
+            if job is None
+            else {"id": job.id, "state": job.state},
+        }
 
 
 def add_document(audit_id: str, document_name: str, role: str, *, url: str | None = None) -> None:

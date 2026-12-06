@@ -38,6 +38,7 @@ from app.access import (
 from app import __version__
 from app.database import get_metrics, init_db, list_audits, save_audit
 from app.graph import load_project_env, quote_found_on_page, run_audit_pipeline
+from app.telemetry import traced
 from app.money import summarise_financial_total
 from app.logging_config import configure_logging
 from app.observe import (
@@ -542,6 +543,14 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": "mantis", "exposure": exposure()}
 
 
+@app.get("/health/operations")
+def operations_health() -> dict[str, object]:
+    """Process health for the model path. It does not include secrets."""
+    from app.gateway import health as model_health
+
+    return model_health()
+
+
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon() -> FileResponse:
     """Serve the mantis mark for browsers that request /favicon.ico."""
@@ -557,6 +566,7 @@ def index() -> FileResponse:
 
 
 @app.post("/api/audit", status_code=201)
+@traced("audit.request")
 async def create_audit(
     response: Response,
     files: list[UploadFile] = File(...),
