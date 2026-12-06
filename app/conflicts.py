@@ -273,4 +273,15 @@ def confirmation_block(pages: list[object], summary: str, cited_documents: set[s
             return "Conflicting billed rates apply to the same invoice, so no loss is confirmed."
     if _applicable_contract(mentions)[0] == "conflict":
         return "Conflicting contract rates cannot be resolved, so no loss is confirmed."
+    from app.roles import classify_document
+
+    by_name = {name: body for name, _page, body in blocks}
+    for mention in mentions:
+        if mention.document_name not in cited_documents:
+            continue
+        role = classify_document(mention.document_name, by_name.get(mention.document_name, ""))
+        if mention.kind == "billed" and role == "contract":
+            return "The billed rate is on a contract document, so the roles are not confirmed."
+        if mention.kind == "contracted" and role == "invoice":
+            return "The contracted rate is on an invoice, so the roles are not confirmed."
     return None

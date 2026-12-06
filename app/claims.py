@@ -181,7 +181,7 @@ def assess_claim(discrepancy: Discrepancy) -> ClaimAssessment:
             _CONTRACT_RATE,
             billed,
             stated,
-            relation="differ",
+            relation="above",
         )
     travel = _SUMMARY_TRAVEL.match(summary)
     if travel is not None:

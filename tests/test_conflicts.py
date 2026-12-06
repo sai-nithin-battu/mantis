@@ -58,6 +58,25 @@ def test_an_amendment_is_not_treated_as_an_unresolved_conflict() -> None:
     assert confirmed[0].calculation.amount == "80.00"
 
 
+def test_a_lower_billed_rate_is_not_a_validated_loss() -> None:
+    pages = [
+        _page("contract.pdf", "The contracted hourly rate is £95/hr."),
+        _page("invoice.pdf", "Credit invoice CN-1\nHourly rate billed: £70/hr."),
+    ]
+    claim = Discrepancy(
+        category="pricing",
+        severity="medium",
+        summary="An hourly rate of £70 is billed against a stated rate of £95.",
+        citations=[
+            Citation(document_name="invoice.pdf", page_number=1, quote="Hourly rate billed: £70/hr."),
+            Citation(document_name="contract.pdf", page_number=1, quote="The contracted hourly rate is £95/hr."),
+        ],
+    )
+    verified, _score = verify_discrepancies(pages, [claim])
+    assert verified[0].finding_state == "unverified"
+    assert verified[0].impact_confirmed is False
+
+
 def test_a_cherry_picked_citation_cannot_confirm_a_conflicting_invoice() -> None:
     pages = [
         _page("contract.pdf", "The contracted hourly rate is £100/hr."),
