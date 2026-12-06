@@ -39,7 +39,21 @@ def score_retrieval(queries: list[dict[str, Any]], k: int) -> dict[str, Any]:
         raise ValueError("K must be 1, 3, or 5")
     eligible: list[dict[str, Any]] = []
     no_relevant = 0
+    unavailable = 0
+    not_performed = 0
+    observed = 0
     for query in queries:
+        status = str(query.get("observation") or "observed")
+        if status == "unavailable":
+            unavailable += 1
+            continue
+        if status == "not_performed":
+            not_performed += 1
+            continue
+        if status != "observed":
+            unavailable += 1
+            continue
+        observed += 1
         if query.get("no_relevant") is True or not set(query.get("relevant") or []):
             no_relevant += 1
             continue
@@ -78,6 +92,11 @@ def score_retrieval(queries: list[dict[str, Any]], k: int) -> dict[str, Any]:
         "queries_with_relevant_clauses": len(eligible),
         "queries_with_no_relevant_clauses": no_relevant,
         "fewer_than_k_counts_as_missed_slots": True,
+        "observations": {
+            "observed": observed,
+            "not_performed": not_performed,
+            "unavailable": unavailable,
+        },
     }
 
 

@@ -198,6 +198,58 @@ def test_invalid_opportunity_requires_a_presented_prediction() -> None:
     assert absent["false_acceptance_among_invalid_opportunities"]["denominator"] == 0
 
 
+def test_unmatched_closed_rule_findings_stay_in_the_acceptance_denominator() -> None:
+    # Two closed-rule findings. Only one is predicted. Acceptance is 1/2, coverage is 2/2.
+    score = score_classification(
+        [_case([_finding("f1"), _finding("f2", transaction_id="T2")])],
+        {"c1": {"findings": [_prediction("p1")], "abstained": False}},
+    )
+    assert score["closed_rule_acceptance"]["numerator"] == 1
+    assert score["closed_rule_acceptance"]["denominator"] == 2
+    assert score["closed_rule_coverage"]["numerator"] == 2
+    assert score["closed_rule_coverage"]["denominator"] == 2
+    assert score["genuine_evidence_acceptance"]["denominator"] == 2
+    assert score["sample_size"]["cases"] == 1
+    assert score["sample_size"]["expected_findings"] == 2
+
+
+def test_unavailable_retrieval_is_not_a_zero_score() -> None:
+    from evaluations.scoring.retrieval import score_retrieval
+
+    scored = score_retrieval(
+        [{"relevant": ["a"], "retrieved": [], "no_relevant": False, "observation": "unavailable"}],
+        5,
+    )
+    assert scored["precision"]["value"] is None
+    assert scored["precision"]["denominator"] == 0
+    assert scored["observations"]["unavailable"] == 1
+    missed = score_retrieval(
+        [{"relevant": ["a"], "retrieved": [], "no_relevant": False, "observation": "observed"}],
+        5,
+    )
+    assert missed["precision"]["numerator"] == 0
+    assert missed["precision"]["denominator"] == 5
+    skipped = score_retrieval(
+        [{"relevant": ["a"], "retrieved": [], "no_relevant": False, "observation": "not_performed"}],
+        5,
+    )
+    assert skipped["precision"]["value"] is None
+    assert skipped["observations"]["not_performed"] == 1
+
+
+def test_expected_input_rejection_is_not_an_operational_failure() -> None:
+    from evaluations.scoring.operations import summarise_operations
+
+    summary = summarise_operations([
+        {"latency_ms": 4, "failed": False, "expected_rejection": True},
+        {"latency_ms": 9, "failed": True, "expected_rejection": False},
+    ])
+    assert summary["expected_rejections"] == 1
+    assert summary["failures"] == 1
+    assert summary["error_rate"]["numerator"] == 1
+    assert summary["error_rate"]["denominator"] == 2
+
+
 def test_genuine_findings_stay_in_detection_when_the_closed_rule_does_not_cover_them() -> None:
     outcomes = {
         "genuine_discrepancy": True,

@@ -25,11 +25,14 @@ def summarise_operations(events: list[dict[str, Any]]) -> dict[str, Any]:
     """Summarise timings and failures. An empty run leaves rates undefined."""
     latencies = [float(event["latency_ms"]) for event in events if event.get("latency_ms") is not None]
     started = len(events)
-    failures = sum(1 for event in events if event.get("failed"))
+    expected_rejections = sum(1 for event in events if event.get("expected_rejection"))
+    failures = sum(1 for event in events if event.get("failed") and not event.get("expected_rejection"))
     return {
         "started": started,
         "failures": failures,
+        "expected_rejections": expected_rejections,
         "error_rate": Ratio(failures, started).as_dict(),
+        "expected_rejection_note": "A rejected malformed or oversized upload is not an operational failure.",
         "median_ms": nearest_rank(latencies, 50),
         "p95_ms": nearest_rank(latencies, 95),
         "latency_sample_size": len(latencies),

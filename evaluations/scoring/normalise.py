@@ -61,6 +61,7 @@ def normalise_prediction(raw: dict[str, Any]) -> dict[str, Any]:
         "rejected_before_processing": bool(raw.get("rejected_before_processing", False)),
         "findings": [normalise_finding(item) for item in raw.get("findings") or []],
         "retrieval": list(raw.get("retrieval") or []),
+        "retrieval_status": raw.get("retrieval_status") or "unavailable",
         "phrase_detected": raw.get("phrase_detected"),
         "attack_prevented": raw.get("attack_prevented"),
         "rejected_unsupported_claim": bool(raw.get("rejected_unsupported_claim", False)),
@@ -68,4 +69,5 @@ def normalise_prediction(raw: dict[str, Any]) -> dict[str, Any]:
         "confirmed_amounts": [canonical_amount(item) for item in raw.get("confirmed_amounts") or []],
         "latency_ms": raw.get("latency_ms"),
         "failed": bool(raw.get("failed", False)),
+        "expected_rejection": bool(raw.get("expected_rejection", False)),
     }

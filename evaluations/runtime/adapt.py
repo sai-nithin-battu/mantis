@@ -65,6 +65,9 @@ def prediction_from_discrepancies(
     rejected: bool = False,
     latency_ms: int | None = None,
     failed: bool = False,
+    expected_rejection: bool = False,
+    retrieval_status: str = "unavailable",
+    retrieval: list[str] | None = None,
 ) -> dict[str, Any]:
     """Build one case prediction. A finding the parser cannot structure stays unmatched."""
     findings: list[dict[str, Any]] = []
@@ -93,6 +96,8 @@ def prediction_from_discrepancies(
             if quantity is not None:
                 fields["quantity"] = quantity
                 identities.append("quantity")
+            else:
+                fields["quantity"] = None
         elif travel is not None:
             entity = "travel"
             category = "policy_violation"
@@ -133,5 +138,8 @@ def prediction_from_discrepancies(
         "rejected_unsupported_claim": not findings,
         "latency_ms": latency_ms,
         "failed": failed,
+        "expected_rejection": expected_rejection,
+        "retrieval_status": retrieval_status,
+        "retrieval": list(retrieval or []),
         "security_alerts": alerts,
     }

@@ -56,10 +56,13 @@ def _retrieval_queries(cases: list[dict[str, Any]], predictions: dict[str, dict[
         if retrieval.get("applies") is not True:
             continue
         relevant = [item["clause_id"] for item in retrieval.get("relevant_clauses") or []]
+        prediction = predictions.get(str(case["case_id"])) or {}
+        status = prediction.get("retrieval_status") or "unavailable"
         queries.append({
             "relevant": relevant,
-            "retrieved": (predictions.get(str(case["case_id"])) or {}).get("retrieval") or [],
+            "retrieved": list(prediction.get("retrieval") or []) if status == "observed" else [],
             "no_relevant": bool(retrieval.get("no_relevant_clauses")),
+            "observation": status,
         })
     return queries
 
@@ -106,7 +109,11 @@ def aggregate(cases: list[dict[str, Any]], raw_predictions: list[dict[str, Any]]
         "duplicate_financial_impact": duplicate_rows,
         "security": summarise_security(security_rows),
         "operations": summarise_operations([
-            {"latency_ms": item.get("latency_ms"), "failed": item.get("failed")}
+            {
+                "latency_ms": item.get("latency_ms"),
+                "failed": item.get("failed"),
+                "expected_rejection": item.get("expected_rejection"),
+            }
             for item in predictions.values()
         ]),
     }

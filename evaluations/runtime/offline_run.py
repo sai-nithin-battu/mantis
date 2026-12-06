@@ -21,6 +21,31 @@ from evaluations.scoring.loader import load_split
 DATASET = Path(__file__).resolve().parents[1] / "datasets" / "v2-eval-0"
 
 
+def _align_retrieval(case: dict[str, Any], body: dict[str, Any]) -> tuple[list[str], str]:
+    """Map observed hits onto labelled clause ids by document and page.
+
+    A missing observation stays unavailable. An empty observed list stays empty.
+    The clause text is not copied into the score.
+    """
+    status = str(body.get("retrieval_status") or "unavailable")
+    if status != "observed":
+        return [], status
+    observations = list(body.get("retrieval_observations") or [])
+    relevant = list((case.get("retrieval") or {}).get("relevant_clauses") or [])
+    aligned: list[str] = []
+    for observation in observations:
+        label_id = None
+        for label in relevant:
+            if (
+                observation.get("document_name") == label.get("document_name")
+                and observation.get("page_number") == label.get("page_number")
+            ):
+                label_id = str(label.get("clause_id"))
+                break
+        aligned.append(label_id or str(observation.get("clause_id")))
+    return aligned, "observed"
+
+
 def _prepare_environment(work_dir: Path) -> None:
     os.environ["MANTIS_DB_PATH"] = str(work_dir / "evaluation.db")
     os.environ["MANTIS_INDEX_REGISTRY"] = str(work_dir / "inflight.json")
@@ -68,6 +93,7 @@ def run_offline_development(
                 upload.append(("files", (path.name, path.read_bytes(), "application/pdf")))
             response = client.post("/api/audit", files=upload)
             elapsed = int(round((time.perf_counter() - case_started) * 1000))
+            expected_rejection = case.get("outcomes", {}).get("reject_before_processing") is True
             if response.status_code >= 400:
                 predictions.append(prediction_from_discrepancies(
                     case["case_id"],
@@ -75,7 +101,9 @@ def run_offline_development(
                     pages,
                     rejected=True,
                     latency_ms=elapsed,
-                    failed=response.status_code >= 500,
+                    failed=response.status_code >= 500 or not expected_rejection,
+                    expected_rejection=expected_rejection and response.status_code < 500,
+                    retrieval_status="not_performed",
                 ))
                 traces.append({
                     "case_id": case["case_id"],
@@ -85,12 +113,15 @@ def run_offline_development(
                 })
                 continue
             body = response.json()
+            retrieval_ids, retrieval_status = _align_retrieval(case, body)
             predictions.append(prediction_from_discrepancies(
                 case["case_id"],
                 body.get("discrepancies") or [],
                 pages,
                 security_alerts=body.get("security_alerts") or [],
                 latency_ms=body.get("latency_ms", elapsed),
+                retrieval_status=retrieval_status,
+                retrieval=retrieval_ids,
             ))
             traces.append({
                 "case_id": case["case_id"],
@@ -112,7 +143,7 @@ def run_offline_development(
         "case_count": loaded["case_count"],
         "finding_count": loaded["finding_count"],
         "elapsed_ms": int(round((time.perf_counter() - started) * 1000)),
-        "retrieval_configuration": "fastembed_memory_per_audit_when_the_filename_contains_policy",
+        "retrieval_configuration": "fastembed_memory_per_audit_for_procurement_policy_role",
         "embedding_cache": os.environ.get("FASTEMBED_CACHE_PATH"),
         "external_calls": "none",
         "database": str(work_dir / "evaluation.db"),

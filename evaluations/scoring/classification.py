@@ -119,6 +119,8 @@ def score_classification(
                 if accepted:
                     accepted_invalid += 1
         for label in matched["false_negatives"]:
+            if closed_rule_supported(label):
+                closed_labels += 1
             if evidence_supported(label):
                 genuine_labels += 1
                 false_reject_hits += 1
@@ -198,5 +200,17 @@ def score_classification(
                 Ratio(case_false_positives, negative_units).as_dict() if negatives_defined else None
             ),
         },
-        "sample_size": {"cases": len(cases), "expected_findings": true_positives + false_negatives},
+        "sample_size": {
+            "cases": len(cases),
+            "expected_findings": true_positives + false_negatives,
+            "predicted_findings": true_positives + false_positives,
+        },
+        "denominator_notes": {
+            "finding_level": "True positives, false positives, and false negatives count findings.",
+            "case_level": "True negatives and the case false-positive rate count only cases with negative_unit.",
+            "genuine_evidence_acceptance": "Numerator is accepted evidence-supported findings. Denominator is every evidence-supported finding, matched or missed.",
+            "closed_rule_acceptance": "Numerator is accepted findings the closed rule supports. Denominator is every such finding, including ones the system missed.",
+            "closed_rule_coverage": "Numerator is genuine findings the closed rule supports. Denominator is every genuine finding.",
+            "abstention_on_supported_findings": "A missed finding counts as abstention only when the case abstained. A miss beside other predictions is a false negative.",
+        },
     }
