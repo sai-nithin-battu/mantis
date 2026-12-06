@@ -2,7 +2,7 @@
 
 Status values: **Planned**, **In Progress**, **Implemented**, **Tested**, **Blocked**.
 
-`main` stays at the v1.0.0 commit. v2.0 work is on `develop/v2.0`. Phase A is local commit `5b98aae`. Phase B is local commit `44941e5`. Phase C is local commit `94f92ab` (`feat: calculate monetary impact with Decimal`). The evaluation quote check is `d283e63`. Phase D is local commit `6831aec` (`feat: require a shared secret in network mode`). Phase E, structured logs, is implemented and not committed. The £0 policy in `docs/ZERO_COST_POLICY.md` still applies. Nothing has been pushed.
+`main` stays at the v1.0.0 commit. v2.0 work is on `develop/v2.0`. Phase A is local commit `5b98aae`. Phase B is local commit `44941e5`. Phase C is local commit `94f92ab` (`feat: calculate monetary impact with Decimal`). The evaluation quote check is `d283e63`. Phase D is local commit `6831aec`. Phase E is local commit `9a2c791` (`feat: record structured audit logs`). The v2 evaluation design is the commit `docs: define layered AI evaluation architecture`. It is not implemented. The £0 policy in `docs/ZERO_COST_POLICY.md` still applies. Nothing has been pushed.
 
 ## Repository baseline
 
@@ -11,7 +11,7 @@ Status values: **Planned**, **In Progress**, **Implemented**, **Tested**, **Bloc
 | Official v1.0.0 commit | `d22cd4cc3071baac235c48611629ee747faa997a` |
 | Annotated tag | `v1.0.0` points at that commit. The tag is local only. |
 | `main` | Unchanged at that same commit |
-| `develop/v2.0` | Phase A is `5b98aae`. Phase B is `44941e5`. Phase C is `94f92ab`. The quote-count fix is `d283e63`. Phase D is `6831aec`. Phase E is uncommitted. |
+| `develop/v2.0` | Phase A is `5b98aae`. Phase B is `44941e5`. Phase C is `94f92ab`. The quote-count fix is `d283e63`. Phase D is `6831aec`. Phase E is `9a2c791`. The evaluation design uses `docs: define layered AI evaluation architecture`. |
 | GitHub | Not updated by this step. `sai-nithin-battu/mantis` `main` was already at this commit when the tag was created locally. |
 
 Hybrid retrieval, the prompt-injection scanner, the benchmark files, and the AWS Terraform files are already inside v1.0.0. They are baseline capabilities to assess. They are not v2.0 work and they are not re-implemented from scratch.
@@ -71,6 +71,7 @@ These already exist on the tagged commit. The next step is assessment, not a fre
 | Claim-bearing citations and eval layers | Implemented | Phase B. Existence, relevance, a closed validation rule, and unconfirmed observations are separate. The mock table is not a live model score. `BENCHMARKS.md` is not rewritten. |
 | Shared secret for network mode | Implemented | Phase D. Bearer token from `secrets.token_urlsafe(32)`, fail closed, launcher refuses a public local bind. Not enterprise access control. See `docs/ENDPOINT_SECURITY.md`. |
 | Decimal financial calculator | Implemented | Phase C. `Decimal`, `ROUND_HALF_UP`, GBP only. A VAT figure and a zero difference are not losses. Overlapping rules withhold the total. Not pushed. |
-| Audit id on JSON logs | Implemented | Phase E, not committed. JSON to stderr, request id, stage durations, v2 percentiles, provider usage when reported. No Langfuse or OpenTelemetry. See `docs/OPERATIONS_RUNBOOK.md`. |
+| Audit id on JSON logs | Implemented | Local commit `9a2c791`. JSON to stderr, server request id separate from a client correlation id, stage durations, v2 nearest-rank percentiles, provider usage when reported. No Langfuse or OpenTelemetry. See `docs/OPERATIONS_RUNBOOK.md`. |
+| v2 evaluation design | Designed | Documentation commit. Not implemented. Legitimate acceptance and false acceptance are both defined. Historical `BENCHMARKS.md` is unchanged. See `docs/EVALUATION_ARCHITECTURE.md`. |
 | Deferred experiments | Planned | PostgreSQL, local vectors, MCP, broader eval packs, OpenTelemetry, Docker build, Azure files. Isolated, £0, not core imports. See the decisions file. |
 | Docling, reranker, LiteLLM, Ollama, n8n, Presidio, Langfuse, Redis | Planned | Not in the core. An experiment needs a fixture the six ADRs cannot handle. |

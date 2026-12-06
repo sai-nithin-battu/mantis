@@ -115,6 +115,10 @@ The audit path records start, parse, index, retrieval, inference, citation verif
 
 `PYTHONPATH=. python3 -m pytest -q` on 6 December 2026, after the logging work: **81 passed in 3.58s**. Python 3.12.3. `GROQ_API_KEY` and `PINECONE_API_KEY` were unset. No live Groq or Pinecone call was made. Additional spend is £0. This is not the historical CI result. Phase E is not committed.
 
+## Evaluation design
+
+The v2 evaluation design is in `docs/EVALUATION_ARCHITECTURE.md` and the four notes beside it. It is not implemented. `BENCHMARKS.md` was not edited. No live Groq or Pinecone call was made.
+
 ## Not started
 
-PostgreSQL, MCP, a broader evaluation pack, OpenTelemetry, and Langfuse. Historical `BENCHMARKS.md` was not edited and was not re-run.
+The evaluation framework itself, PostgreSQL, MCP, OpenTelemetry, and Langfuse.
