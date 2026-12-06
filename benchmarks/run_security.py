@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.graph import run_audit_pipeline
+from app.scope import AuditScope, new_audit_id
 from app.schemas import Citation, Discrepancy
 from app.security import scan_pages
 from benchmarks.run_eval import load_ground_truth, load_pack_pages, prediction_matches
@@ -54,7 +55,7 @@ def _mock_audit(pack: dict[str, Any]) -> AuditFn:
 
 
 async def _graph_findings(pages: list[dict[str, Any]]) -> list[Discrepancy]:
-    run = run_audit_pipeline(pages)
+    run = run_audit_pipeline(pages, AuditScope(new_audit_id()))
     async for _event in run:
         pass
     if run.state is None:

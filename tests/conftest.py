@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 
 os.environ.pop("GROQ_API_KEY", None)
 os.environ.pop("PINECONE_API_KEY", None)
+os.environ.setdefault(
+    "MANTIS_INDEX_REGISTRY",
+    str(Path(tempfile.mkdtemp(prefix="mantis-registry-")) / "inflight.json"),
+)
 
 from app import graph
 

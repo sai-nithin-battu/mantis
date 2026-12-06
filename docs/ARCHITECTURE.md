@@ -65,6 +65,8 @@ In Pinecone, the namespace is the `audit_id`. A query that forgets the namespace
 
 The index is ephemeral. The citations that matter are copied into the SQLite result. After the result is saved, delete the memory entry and delete the Pinecone namespace. If the remote delete fails, log `cleanup_pending` and the audit id. Do not keep using that namespace.
 
+New audit ids are 128 bits (`secrets.token_hex(16)`). Historical rows that used 12 hex characters stay readable. Cleanup runs in one API process. A second process cannot take the registry lock, so it cannot delete an audit that is still running. An entry is abandoned only when its recorded process id is dead.
+
 PDFs are not stored. Ownership of a document means its pages are tagged with this `audit_id` for the life of the request, and the saved result names the files. The bytes are discarded when the request ends.
 
 Authorisation before retrieval: the scope’s `owner_principal` must be the principal that was authenticated for this request. In local mode that principal is `local`. In network mode it is `shared-secret`. The retriever does not accept a principal supplied by the PDF.

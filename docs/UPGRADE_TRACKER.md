@@ -66,7 +66,7 @@ These already exist on the tagged commit. The next step is assessment, not a fre
 | Branch `develop/v2.0` | Implemented | Created from `d22cd4c`. `main` was not moved. |
 | Upgrade policy, tracker, and changelog | Implemented | This documentation commit. No application code. |
 | Readiness assessment | Implemented | `docs/PRODUCTION_READINESS.md`, `docs/SKILL_GAP_ANALYSIS.md`, `docs/TECHNOLOGY_DECISIONS.md`. No application code. |
-| Per-audit retrieval filter | Designed | ADR 1 in `docs/ARCHITECTURAL_DECISIONS.md`. Not coded. |
+| Per-audit retrieval filter | Implemented, not committed | `app/scope.py` and `app/policy_index.py`. Awaiting approval to commit. Not user or tenant isolation. Mocked Pinecone only. |
 | Confirmed risk score and finding states | Designed | ADR 2. Human promote endpoint waits for a real principal. |
 | Shared secret for network mode | Designed | ADR 3. Local mode stays open on loopback. Not enterprise access control. |
 | Decimal financial calculator | Designed | ADR 4. Model text cannot become the confirmed amount. |

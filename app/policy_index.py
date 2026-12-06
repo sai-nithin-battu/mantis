@@ -1,21 +1,31 @@
 """Hybrid retrieval for procurement policy pages.
 
-Policy text is embedded with FastEmbed on the local CPU and stored in Pinecone.
-When ``PINECONE_API_KEY`` is unset, the same calls use an in-memory LlamaIndex
-index so tests and offline runs still retrieve clauses. Contract and invoice
-pages are not chunked here.
+Policy text is embedded with FastEmbed on the local CPU. Each audit gets its
+own in-memory index and, when Pinecone is configured, its own namespace.
+Contract and invoice pages are not chunked here.
+
+This isolates audits from each other. It does not isolate users or tenants.
+A mocked Pinecone client does not prove that a live Pinecone project is isolated.
 """
 
 from __future__ import annotations
 
+import json
+import logging
 import os
+import threading
 import time
+from pathlib import Path
 from typing import Any
+
+import fcntl
 
 from dotenv import load_dotenv
 from llama_index.core import Document, StorageContext, VectorStoreIndex
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.embeddings.fastembed import FastEmbedEmbedding
+
+from app.scope import AuditScope
 
 _EMBED_MODEL_NAME = "BAAI/bge-small-en-v1.5"
 _EMBED_DIMENSION = 384
@@ -23,7 +33,10 @@ _CHUNK_SIZE = 480
 _CHUNK_OVERLAP = 60
 
 _embed_model: FastEmbedEmbedding | None = None
-_memory_index: VectorStoreIndex | None = None
+_memory_indexes: dict[str, VectorStoreIndex] = {}
+_lock = threading.Lock()
+_process_locks: dict[str, Any] = {}
+logger = logging.getLogger("mantis")
 
 
 def _load_env() -> None:
@@ -46,6 +59,14 @@ def _index_name() -> str:
     return (os.getenv("PINECONE_INDEX_NAME") or "mantis-policies").strip() or "mantis-policies"
 
 
+def registry_path() -> Path:
+    """File of audit ids whose indexes may still exist after a crash."""
+    configured = (os.getenv("MANTIS_INDEX_REGISTRY") or "").strip()
+    if configured:
+        return Path(configured)
+    return Path(__file__).resolve().parent.parent / ".mantis_inflight.json"
+
+
 def is_policy_document(document_name: str) -> bool:
     """True when a file should be retrieved as policy rather than parsed as a table."""
     folded = document_name.casefold()
@@ -61,13 +82,137 @@ def embedding_model() -> FastEmbedEmbedding:
 
 
 def reset_local_policy_index() -> None:
-    """Drop the in-memory index. Pinecone data is left unchanged."""
-    global _memory_index
-    _memory_index = None
+    """Drop every in-memory audit index. Pinecone data is left unchanged."""
+    with _lock:
+        _memory_indexes.clear()
 
 
-def _documents(doc_name: str, pages: list[dict[str, Any]]) -> list[Document]:
-    """One document per non-empty policy page, preserving page metadata."""
+def open_memory_audit_ids() -> list[str]:
+    """Audit ids that still have a process-local index. For tests and cleanup."""
+    with _lock:
+        return sorted(_memory_indexes)
+
+
+def _read_registry() -> tuple[list[dict[str, Any]], bool]:
+    """Return entries and whether the file was readable.
+
+    A corrupt file returns an empty list and ``False``. Callers must not
+    rewrite it, and must not delete namespaces from it.
+    """
+    path = registry_path()
+    if not path.is_file():
+        return [], True
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        logger.warning("In-flight index registry is unreadable. It was left in place.")
+        return [], False
+    raw = payload.get("inflight") if isinstance(payload, dict) else None
+    if not isinstance(raw, list):
+        return [], False
+    entries: list[dict[str, Any]] = []
+    for item in raw:
+        if isinstance(item, str):
+            entries.append({"audit_id": item, "pid": None})
+        elif isinstance(item, dict) and isinstance(item.get("audit_id"), str):
+            pid = item.get("pid")
+            entries.append(
+                {
+                    "audit_id": item["audit_id"],
+                    "pid": pid if isinstance(pid, int) else None,
+                }
+            )
+    return entries, True
+
+
+def _write_registry(entries: list[dict[str, Any]]) -> None:
+    """Replace the registry atomically. A crash mid-write keeps the previous file."""
+    path = registry_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    with temporary.open("w", encoding="utf-8") as handle:
+        handle.write(json.dumps({"inflight": entries}, ensure_ascii=True))
+        handle.flush()
+        os.fsync(handle.fileno())
+    temporary.replace(path)
+
+
+def register_inflight(scope: AuditScope) -> None:
+    """Remember an audit id and this process id.
+
+    The process id is the evidence a later startup uses. An entry with no
+    process id, or with a process that is still running, is not abandoned.
+    """
+    if not isinstance(scope, AuditScope):
+        raise TypeError("Registration requires an AuditScope created by the server.")
+    with _lock:
+        current, readable = _read_registry()
+        if not readable:
+            logger.warning("In-flight index registry was unreadable and was not overwritten.")
+            return
+        kept = [item for item in current if item.get("audit_id") != scope.audit_id]
+        kept.append({"audit_id": scope.audit_id, "pid": os.getpid()})
+        _write_registry(kept)
+
+
+def _unregister(audit_id: str) -> None:
+    with _lock:
+        current, readable = _read_registry()
+        if not readable:
+            return
+        _write_registry([item for item in current if item.get("audit_id") != audit_id])
+
+
+def _pid_is_alive(pid: int | None) -> bool:
+    """True when the process might still be inside this audit.
+
+    ``None`` is not evidence of death. A permission error means the process
+    exists and belongs to someone else, so it is treated as alive.
+    """
+    if pid is None:
+        return True
+    if pid == os.getpid():
+        return True
+    if pid <= 0:
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def ensure_single_process() -> None:
+    """Refuse to run beside another Mantis process that shares this registry.
+
+    The lock is an exclusive ``flock`` held until this process exits. It is
+    not a distributed lock. A second process, including another Uvicorn
+    worker, must stop rather than reap audits the first process is still
+    running. Threads inside this process share the lock.
+    """
+    path = registry_path()
+    key = str(path)
+    if key in _process_locks:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.with_name(path.name + ".lock")
+    handle = lock_path.open("a+")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as exc:
+        handle.close()
+        raise RuntimeError(
+            "Mantis policy cleanup supports one API process. "
+            "Another process holds the index lock, so this process will not start "
+            "and will not delete that process's indexes."
+        ) from exc
+    _process_locks[key] = handle
+
+
+def _documents(doc_name: str, pages: list[dict[str, Any]], scope: AuditScope) -> list[Document]:
+    """One document per non-empty policy page, tagged with this audit only."""
     documents: list[Document] = []
     for page in pages:
         text = str(page.get("text", "")).strip()
@@ -80,8 +225,12 @@ def _documents(doc_name: str, pages: list[dict[str, Any]]) -> list[Document]:
         documents.append(
             Document(
                 text=text,
-                metadata={"doc_name": doc_name, "page_number": page_number},
-                id_=f"{doc_name}:{page_number}",
+                metadata={
+                    "audit_id": scope.audit_id,
+                    "doc_name": doc_name,
+                    "page_number": page_number,
+                },
+                id_=f"{scope.audit_id}:{doc_name}:{page_number}",
             )
         )
     return documents
@@ -91,19 +240,20 @@ def _splitter() -> SentenceSplitter:
     return SentenceSplitter(chunk_size=_CHUNK_SIZE, chunk_overlap=_CHUNK_OVERLAP)
 
 
-def _index_in_memory(documents: list[Document]) -> int:
-    """Chunk policy pages into the process-local index."""
-    global _memory_index
+def _index_in_memory(documents: list[Document], scope: AuditScope) -> int:
+    """Chunk policy pages into the index that belongs to this audit id."""
     embed_model = embedding_model()
-    if _memory_index is None:
-        _memory_index = VectorStoreIndex.from_documents(
-            documents,
-            embed_model=embed_model,
-            transformations=[_splitter()],
-        )
-    else:
-        for document in documents:
-            _memory_index.insert(document)
+    with _lock:
+        existing = _memory_indexes.get(scope.audit_id)
+        if existing is None:
+            _memory_indexes[scope.audit_id] = VectorStoreIndex.from_documents(
+                documents,
+                embed_model=embed_model,
+                transformations=[_splitter()],
+            )
+        else:
+            for document in documents:
+                existing.insert(document)
     return len(documents)
 
 
@@ -131,11 +281,12 @@ def _ensure_pinecone_index(api_key: str, name: str) -> Any:
     return client.Index(name)
 
 
-def _index_in_pinecone(documents: list[Document], api_key: str) -> int:
+def _pinecone_upsert(documents: list[Document], namespace: str, api_key: str) -> int:
+    """Upsert into one namespace. Tests replace this function and do not go live."""
     from llama_index.vector_stores.pinecone import PineconeVectorStore
 
     pinecone_index = _ensure_pinecone_index(api_key, _index_name())
-    vector_store = PineconeVectorStore(pinecone_index=pinecone_index)
+    vector_store = PineconeVectorStore(pinecone_index=pinecone_index, namespace=namespace)
     storage_context = StorageContext.from_defaults(vector_store=vector_store)
     VectorStoreIndex.from_documents(
         documents,
@@ -146,51 +297,23 @@ def _index_in_pinecone(documents: list[Document], api_key: str) -> int:
     return len(documents)
 
 
-def index_policy_pages(doc_name: str, pages: list[dict[str, Any]]) -> int:
-    """Chunk policy pages and upsert them.
+def _pinecone_retrieve(query: str, namespace: str, api_key: str, top_k: int) -> list[dict[str, Any]]:
+    """Retrieve inside one namespace. Tests replace this function."""
+    from llama_index.vector_stores.pinecone import PineconeVectorStore
 
-    Returns the number of pages indexed. Pinecone failures fall back to the
-    in-memory index so an audit can still continue.
-    """
-    documents = _documents(doc_name, pages)
-    if not documents:
-        return 0
-    api_key = _pinecone_api_key()
-    if not api_key:
-        return _index_in_memory(documents)
-    try:
-        return _index_in_pinecone(documents, api_key)
-    except Exception:
-        return _index_in_memory(documents)
+    pinecone_index = _ensure_pinecone_index(api_key, _index_name())
+    vector_store = PineconeVectorStore(pinecone_index=pinecone_index, namespace=namespace)
+    index = VectorStoreIndex.from_vector_store(vector_store, embed_model=embedding_model())
+    return _clauses_from_matches(index.as_retriever(similarity_top_k=top_k).retrieve(query))
 
 
-def _active_index() -> VectorStoreIndex | None:
-    """Return the index that should answer retrieval, or none when it is empty."""
-    api_key = _pinecone_api_key()
-    if api_key:
-        try:
-            from llama_index.vector_stores.pinecone import PineconeVectorStore
-
-            pinecone_index = _ensure_pinecone_index(api_key, _index_name())
-            vector_store = PineconeVectorStore(pinecone_index=pinecone_index)
-            return VectorStoreIndex.from_vector_store(
-                vector_store,
-                embed_model=embedding_model(),
-            )
-        except Exception:
-            return _memory_index
-    return _memory_index
+def _pinecone_delete_namespace(namespace: str, api_key: str) -> None:
+    """Delete one namespace. Tests replace this function."""
+    pinecone_index = _ensure_pinecone_index(api_key, _index_name())
+    pinecone_index.delete(delete_all=True, namespace=namespace)
 
 
-def retrieve_policy_clauses(query: str, top_k: int = 5) -> list[dict[str, Any]]:
-    """Return the closest policy clauses, each with document and page metadata."""
-    cleaned = query.strip()
-    if not cleaned or top_k < 1:
-        return []
-    index = _active_index()
-    if index is None:
-        return []
-    matches = index.as_retriever(similarity_top_k=top_k).retrieve(cleaned)
+def _clauses_from_matches(matches: list[Any]) -> list[dict[str, Any]]:
     clauses: list[dict[str, Any]] = []
     for match in matches:
         node = getattr(match, "node", match)
@@ -207,7 +330,134 @@ def retrieve_policy_clauses(query: str, top_k: int = 5) -> list[dict[str, Any]]:
                 "text": text.strip(),
                 "doc_name": str(metadata.get("doc_name", "")),
                 "page_number": page_number,
+                "audit_id": str(metadata.get("audit_id", "")),
                 "score": float(score) if isinstance(score, (int, float)) else None,
             }
         )
     return [clause for clause in clauses if clause["text"]]
+
+
+def _keep_clause(clause: dict[str, Any], scope: AuditScope) -> bool:
+    """Drop a hit that belongs to another audit or another upload."""
+    if clause.get("audit_id") != scope.audit_id:
+        return False
+    if scope.document_names and clause.get("doc_name") not in scope.document_names:
+        return False
+    return True
+
+
+def index_policy_pages(doc_name: str, pages: list[dict[str, Any]], scope: AuditScope) -> int:
+    """Chunk one policy into this audit's index.
+
+    The namespace is ``scope.namespace``, which is the server audit id.
+    A Pinecone failure uses a private memory index for that same id.
+    """
+    if not isinstance(scope, AuditScope):
+        raise TypeError("Indexing requires an AuditScope created by the server.")
+    documents = _documents(doc_name, pages, scope)
+    if not documents:
+        return 0
+    api_key = _pinecone_api_key()
+    if not api_key:
+        return _index_in_memory(documents, scope)
+    try:
+        return _pinecone_upsert(documents, scope.namespace, api_key)
+    except Exception:
+        logger.info(
+            "Policy index fell back to a private memory index for audit %s.",
+            scope.audit_id,
+        )
+        return _index_in_memory(documents, scope)
+
+
+def retrieve_policy_clauses(query: str, scope: AuditScope, top_k: int = 5) -> list[dict[str, Any]]:
+    """Return clauses for this audit only.
+
+    There is no search of a shared index. A missing or forged scope cannot
+    select a namespace.
+    """
+    if not isinstance(scope, AuditScope):
+        raise TypeError("Retrieval requires an AuditScope created by the server.")
+    cleaned = query.strip()
+    if not cleaned or top_k < 1:
+        return []
+    api_key = _pinecone_api_key()
+    clauses: list[dict[str, Any]]
+    if api_key:
+        try:
+            clauses = _pinecone_retrieve(cleaned, scope.namespace, api_key, top_k)
+        except Exception:
+            logger.info(
+                "Policy retrieval used the private memory index for audit %s.",
+                scope.audit_id,
+            )
+            clauses = _memory_clauses(cleaned, scope, top_k)
+    else:
+        clauses = _memory_clauses(cleaned, scope, top_k)
+    return [clause for clause in clauses if _keep_clause(clause, scope)]
+
+
+def _memory_clauses(query: str, scope: AuditScope, top_k: int) -> list[dict[str, Any]]:
+    with _lock:
+        index = _memory_indexes.get(scope.audit_id)
+    if index is None:
+        return []
+    return _clauses_from_matches(index.as_retriever(similarity_top_k=top_k).retrieve(query))
+
+
+def release_audit_index(scope: AuditScope) -> str:
+    """Delete this audit's memory index and its Pinecone namespace.
+
+    Returns ``released`` or ``cleanup_pending`` when the remote delete failed.
+    The memory entry is removed either way. A second call is safe. This
+    function does not raise after the scope has been checked, so a ``finally``
+    block cannot hide the audit error that caused the cleanup.
+    """
+    if not isinstance(scope, AuditScope):
+        raise TypeError("Cleanup requires an AuditScope created by the server.")
+    with _lock:
+        _memory_indexes.pop(scope.audit_id, None)
+    api_key = _pinecone_api_key()
+    outcome = "released"
+    if api_key:
+        try:
+            _pinecone_delete_namespace(scope.namespace, api_key)
+        except Exception:
+            outcome = "cleanup_pending"
+            logger.warning("cleanup_pending for audit %s.", scope.audit_id)
+    if outcome == "released":
+        _unregister(scope.audit_id)
+    return outcome
+
+
+def reap_abandoned_indexes() -> list[str]:
+    """Delete indexes whose owning process is already dead.
+
+    An entry is abandoned only when it has a process id and that process is
+    not running. The current process's own audits are left alone. An entry
+    with no process id is not evidence of a crash. A corrupt registry is left
+    untouched. Only ids that match a Mantis audit id are deleted. A mocked
+    delete does not show that a live Pinecone project was cleaned.
+
+    Call ``ensure_single_process`` before this at startup. This function does
+    not try to coordinate several servers.
+    """
+    entries, readable = _read_registry()
+    if not readable:
+        return []
+    reaped: list[str] = []
+    for entry in entries:
+        audit_id = str(entry.get("audit_id") or "")
+        try:
+            scope = AuditScope(audit_id)
+        except ValueError:
+            logger.warning("Skipped an inflight registry entry that is not an audit id.")
+            continue
+        if _pid_is_alive(entry.get("pid") if isinstance(entry.get("pid"), int) else None):
+            logger.info("Left active policy index in place for audit %s.", scope.audit_id)
+            continue
+        outcome = release_audit_index(scope)
+        if outcome == "released":
+            logger.info("Reaped abandoned policy index for audit %s.", scope.audit_id)
+            reaped.append(scope.audit_id)
+    return reaped

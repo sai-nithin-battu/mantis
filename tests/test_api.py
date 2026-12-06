@@ -130,8 +130,10 @@ def test_policy_index_retrieves_clauses_without_pinecone(
         reset_local_policy_index,
         retrieve_policy_clauses,
     )
+    from app.scope import AuditScope, new_audit_id
 
     reset_local_policy_index()
+    scope = AuditScope(new_audit_id(), document_names=("procurement_policy.pdf",))
     indexed = index_policy_pages(
         "procurement_policy.pdf",
         [
@@ -144,9 +146,10 @@ def test_policy_index_retrieves_clauses_without_pinecone(
                 ),
             }
         ],
+        scope,
     )
     assert indexed == 1
-    clauses = retrieve_policy_clauses("What is the maximum late fee?", top_k=3)
+    clauses = retrieve_policy_clauses("What is the maximum late fee?", scope, top_k=3)
     assert clauses
     assert clauses[0]["doc_name"] == "procurement_policy.pdf"
     assert clauses[0]["page_number"] == 1

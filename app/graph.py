@@ -11,6 +11,7 @@ The graph is ``extractor -> auditor -> verifier -> END``.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from collections.abc import AsyncIterator, Mapping
@@ -109,6 +110,7 @@ class AuditState(TypedDict):
     """
 
     pages: list[dict[str, Any]]
+    audit_id: str
     extracted_facts: str
     raw_discrepancies: list[dict[str, Any]]
     verified_discrepancies: list[Discrepancy]
@@ -473,7 +475,7 @@ def extractor_node(state: AuditState) -> dict[str, Any]:
 
     commercial_pages = [page for page in pages if not _is_policy_page(page)]
     policy_pages = [page for page in pages if _is_policy_page(page)]
-    indexed_note = _index_policy_documents(policy_pages)
+    indexed_note = _index_policy_documents(policy_pages, state)
     # Pricing tables stay whole. Policy text is retrieved, not split into the
     # commercial prompt, unless the upload contains no contract or invoice.
     source_pages = commercial_pages or pages
@@ -514,17 +516,32 @@ def _is_policy_page(page: dict[str, Any]) -> bool:
     return is_policy_document(str(page.get("document_name", "")))
 
 
-def _index_policy_documents(pages: list[dict[str, Any]]) -> str:
-    """Upsert policy pages. A failure is reported and does not stop the audit."""
+def _scope_from_state(state: AuditState) -> Any:
+    """Build the server scope, or return None when this state has no audit id."""
+    from app.scope import AuditScope
+
+    try:
+        return AuditScope(str(state.get("audit_id") or ""))
+    except ValueError:
+        return None
+
+
+def _index_policy_documents(pages: list[dict[str, Any]], state: AuditState) -> str:
+    """Upsert policy pages for this audit only. A failure does not stop the audit."""
     if not pages:
         return ""
+    scope = _scope_from_state(state)
+    if scope is None:
+        return "Policy indexing was refused because this request has no server audit id."
     from app.policy_index import index_policy_pages
 
     grouped: dict[str, list[dict[str, Any]]] = {}
     for page in pages:
         grouped.setdefault(str(page.get("document_name", "policy")), []).append(page)
     try:
-        indexed = sum(index_policy_pages(name, group) for name, group in grouped.items())
+        indexed = sum(
+            index_policy_pages(name, group, scope) for name, group in grouped.items()
+        )
     except Exception as exc:
         return f"Policy indexing failed ({exc.__class__.__name__})."
     return f"Indexed {indexed} policy page(s) for retrieval."
@@ -619,7 +636,14 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
     try:
         from app.policy_index import retrieve_policy_clauses
 
-        policy_clauses = retrieve_policy_clauses(query, top_k=5)
+        scope = _scope_from_state(state)
+        if scope is None:
+            policy_clauses = []
+            logging.getLogger("mantis").info(
+                "Policy retrieval was refused because the audit id was missing."
+            )
+        else:
+            policy_clauses = retrieve_policy_clauses(query, scope, top_k=5)
     except Exception:
         policy_clauses = []
     messages = _auditor_messages(state, policy_clauses)
@@ -714,14 +738,19 @@ class AuditPipelineRun:
 
     Example::
 
-        run = run_audit_pipeline(pages)
+        run = run_audit_pipeline(pages, scope)
         async for event in run:
             print(event["step"], event["message"])
         final_state = run.state
     """
 
-    def __init__(self, pages: list[dict[str, Any]]) -> None:
+    def __init__(self, pages: list[dict[str, Any]], scope: Any) -> None:
+        from app.scope import AuditScope
+
+        if not isinstance(scope, AuditScope):
+            raise TypeError("The pipeline requires an AuditScope created by the server.")
         self.pages = pages
+        self.scope = scope
         self.state: AuditState | None = None
         self._started = False
 
@@ -735,6 +764,7 @@ class AuditPipelineRun:
         """Yield one ``{"step", "message"}`` event as each node finishes."""
         initial: AuditState = {
             "pages": self.pages,
+            "audit_id": self.scope.audit_id,
             "extracted_facts": "",
             "raw_discrepancies": [],
             "verified_discrepancies": [],
@@ -776,10 +806,11 @@ def _progress_message(step: str, delta: Any) -> str:
     return fallback.get(step, f"Finished the {step} step.")
 
 
-def run_audit_pipeline(pages: list[dict[str, Any]]) -> AuditPipelineRun:
-    """Run the compiled audit graph.
+def run_audit_pipeline(pages: list[dict[str, Any]], scope: Any) -> AuditPipelineRun:
+    """Run the compiled audit graph for one server-created scope.
 
     Iterate the result to receive progress events. After the iterator is
-    exhausted, ``result.state`` is the final audit state.
+    exhausted, ``result.state`` is the final audit state. Retrieval uses
+    ``scope`` and cannot see another audit's policy index.
     """
-    return AuditPipelineRun(pages)
+    return AuditPipelineRun(pages, scope)

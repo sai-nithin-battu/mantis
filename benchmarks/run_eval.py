@@ -30,6 +30,7 @@ if str(ROOT) not in sys.path:
 from app.graph import citation_is_supported, run_audit_pipeline, verify_discrepancies
 from app.parser import extract_pages_from_pdf
 from app.schemas import Citation, Discrepancy
+from app.scope import AuditScope, new_audit_id
 
 HALLUCINATED_QUOTE = "The board waived every fee and approved this invoice in full."
 
@@ -228,7 +229,7 @@ def mock_outputs(
 
 
 async def _run_graph(pages: list[dict[str, Any]]) -> dict[str, Any]:
-    run = run_audit_pipeline(pages)
+    run = run_audit_pipeline(pages, AuditScope(new_audit_id()))
     async for _event in run:
         pass
     if run.state is None:

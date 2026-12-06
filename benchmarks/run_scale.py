@@ -35,6 +35,7 @@ import fitz
 
 from app.parser import extract_pages_from_pdf
 from app.policy_index import index_policy_pages, reset_local_policy_index
+from app.scope import AuditScope, new_audit_id
 
 DEFAULT_SIZES = (10, 50, 100)
 
@@ -187,7 +188,7 @@ def _audit_one(pages: list[dict[str, Any]]) -> None:
     from app.graph import run_audit_pipeline
 
     async def _run() -> None:
-        run = run_audit_pipeline(pages)
+        run = run_audit_pipeline(pages, AuditScope(new_audit_id()))
         async for _event in run:
             pass
 
@@ -240,6 +241,7 @@ def warm_embedding_model() -> None:
                     "text": "Late fees above 2% are banned.",
                 }
             ],
+            AuditScope(new_audit_id(), document_names=("warmup-policy.pdf",)),
         )
     finally:
         reset_local_policy_index()
@@ -271,7 +273,14 @@ def measure_batch(count: int, *, concurrency: int, delay_ms: float) -> BatchResu
             if not policy_pages:
                 continue
             index_started = time.perf_counter()
-            index_policy_pages(str(policy_pages[0]["document_name"]), policy_pages)
+            index_policy_pages(
+                str(policy_pages[0]["document_name"]),
+                policy_pages,
+                AuditScope(
+                    new_audit_id(),
+                    document_names=(str(policy_pages[0]["document_name"]),),
+                ),
+            )
             index_elapsed = time.perf_counter() - index_started
             index_seconds += index_elapsed
             per_document[elapsed_slot] += index_elapsed

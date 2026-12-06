@@ -21,6 +21,7 @@ from app.graph import (
     verifier_node,
 )
 from app.schemas import Citation, Discrepancy
+from app.scope import AuditScope, new_audit_id
 
 
 PAGES: list[dict[str, Any]] = [
@@ -311,7 +312,7 @@ def test_compiled_graph_order_and_pipeline_events(monkeypatch: pytest.MonkeyPatc
     )
 
     async def _collect() -> tuple[list[dict[str, str]], AuditPipelineRun]:
-        run = run_audit_pipeline(PAGES)
+        run = run_audit_pipeline(PAGES, AuditScope(new_audit_id()))
         events = [event async for event in run]
         return events, run
 

@@ -6,14 +6,15 @@ Dates are in UTC.
 
 ## Unreleased
 
-Changes on `develop/v2.0` after the v1.0.0 tag. No application behaviour has changed.
+Changes on `develop/v2.0` after the v1.0.0 tag. Phase A changes retrieval. It is not committed yet.
 
 - Added `.cursor/rules/mantis-v2-constraints.mdc` with the £0, history, and approval constraints.
 - Added `docs/ZERO_COST_POLICY.md`.
 - Added `docs/UPGRADE_TRACKER.md`.
 - Recorded hybrid retrieval, security scanning, benchmarks, and Terraform as v1.0.0 baseline capabilities to assess, not as new v2.0 work.
 - Added the readiness assessment: `docs/PRODUCTION_READINESS.md`, `docs/SKILL_GAP_ANALYSIS.md`, and `docs/TECHNOLOGY_DECISIONS.md`.
-- Added the architecture design, not yet committed: `docs/ARCHITECTURE.md`, `docs/DATA_FLOW.md`, `docs/THREAT_MODEL.md`, `docs/ARCHITECTURAL_DECISIONS.md`, and `docs/IMPLEMENTATION_PLAN.md`. No application code.
+- Added the architecture design: `docs/ARCHITECTURE.md`, `docs/DATA_FLOW.md`, `docs/THREAT_MODEL.md`, `docs/ARCHITECTURAL_DECISIONS.md`, and `docs/IMPLEMENTATION_PLAN.md`.
+- Phase A, not yet committed: request-scoped policy retrieval. Audits cannot read each other's indexes. This is not user or tenant isolation, and the Pinecone checks are mocked.
 
 ## v1.0.0 — 28 November 2026
 

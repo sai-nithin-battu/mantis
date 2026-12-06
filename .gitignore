@@ -3,3 +3,5 @@
 __pycache__/
 *.db
 .pytest_cache/
+.mantis_inflight.json
+.mantis_inflight.json.lock

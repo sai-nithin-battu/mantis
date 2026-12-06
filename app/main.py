@@ -11,7 +11,6 @@ import asyncio
 import logging
 import os
 import time
-import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,7 +24,14 @@ from app.database import get_metrics, init_db, list_audits, save_audit
 from app.graph import citation_is_supported, load_project_env, run_audit_pipeline
 from app.logging_config import configure_logging
 from app.parser import extract_pages_from_pdf
+from app.policy_index import (
+    ensure_single_process,
+    reap_abandoned_indexes,
+    register_inflight,
+    release_audit_index,
+)
 from app.schemas import AuditResponse, Discrepancy
+from app.scope import AuditScope, new_audit_id
 
 configure_logging()
 logger = logging.getLogger("mantis")
@@ -49,8 +55,10 @@ _AUDIT_SLOTS = asyncio.Semaphore(2)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Prepare the audit store before the API accepts traffic."""
+    """Prepare the audit store and drop indexes left by a crashed process."""
     init_db()
+    ensure_single_process()
+    reap_abandoned_indexes()
     yield
 
 
@@ -153,10 +161,13 @@ def _extract_documents(documents: list[tuple[str, bytes]]) -> list[dict[str, Any
     return pages
 
 
-async def _execute(pages: list[dict[str, Any]]) -> tuple[dict[str, Any], int]:
+async def _execute(
+    pages: list[dict[str, Any]],
+    scope: AuditScope,
+) -> tuple[dict[str, Any], int]:
     """Run the compiled graph and return its state with the elapsed milliseconds."""
     started = time.perf_counter()
-    run = run_audit_pipeline(pages)
+    run = run_audit_pipeline(pages, scope)
     async for _event in run:
         pass
     latency_ms = int(round((time.perf_counter() - started) * 1000))
@@ -166,7 +177,12 @@ async def _execute(pages: list[dict[str, Any]]) -> tuple[dict[str, Any], int]:
 
 
 async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
-    """Parse, review, and persist one audit under a concurrency cap."""
+    """Parse, review, and persist one audit under a concurrency cap.
+
+    The audit id is created here, before any indexing. Cleanup runs after
+    success and after failure. This is audit isolation, not user or tenant
+    isolation.
+    """
     try:
         await asyncio.wait_for(_AUDIT_SLOTS.acquire(), timeout=0.05)
     except TimeoutError as exc:
@@ -174,10 +190,16 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
             status_code=429,
             detail="Two audits are already running. Try again in a moment.",
         ) from exc
+    scope = AuditScope(
+        new_audit_id(),
+        owner_principal="local",
+        document_names=tuple(name for name, _payload in documents),
+    )
+    register_inflight(scope)
     try:
         pages = _extract_documents(documents)
         try:
-            state, latency_ms = await _execute(pages)
+            state, latency_ms = await _execute(pages, scope)
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except HTTPException:
@@ -197,7 +219,7 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
             .replace("+00:00", "Z")
         )
         audit = AuditResponse(
-            audit_id=f"aud_{uuid.uuid4().hex[:12]}",
+            audit_id=scope.audit_id,
             status="completed",
             risk_score=int(state.get("risk_score", 0)),
             discrepancies=discrepancies,
@@ -210,6 +232,10 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
         save_audit(audit)
         return audit
     finally:
+        try:
+            release_audit_index(scope)
+        except Exception:
+            logger.exception("Policy index cleanup failed after the audit finished.")
         _AUDIT_SLOTS.release()
 
 
