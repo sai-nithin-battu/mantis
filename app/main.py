@@ -65,7 +65,7 @@ from app.policy_index import (
     register_inflight,
     release_audit_index,
 )
-from app.schemas import AuditResponse, Discrepancy, RetrievalObservation
+from app.schemas import AuditResponse, Discrepancy, EvidenceReference, RetrievalObservation
 from app.scope import AuditScope, new_audit_id
 
 configure_logging()
@@ -475,6 +475,14 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
                 if isinstance(item, dict)
             ],
             context_limited=bool(state.get("context_limited", False)),
+            context_incomplete=bool(state.get("context_incomplete", False)),
+            omitted_evidence=[
+                EvidenceReference.model_validate(item)
+                for item in state.get("omitted_evidence", [])
+                if isinstance(item, dict) and int(item.get("page_number") or 0) >= 1
+            ],
+            context_token_estimate=state.get("context_token_estimate"),
+            model_token_limit=state.get("model_token_limit"),
         )
         log_event(
             "financial_calculation_completed",

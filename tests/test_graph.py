@@ -374,7 +374,10 @@ def test_compiled_graph_order_and_pipeline_events(monkeypatch: pytest.MonkeyPatc
     assert ("__start__", "extractor") in edges
     assert ("extractor", "auditor") in edges
     assert ("auditor", "verifier") in edges
-    assert ("verifier", "__end__") in edges
+    assert ("verifier", "complete") in edges
+    assert ("verifier", "review") in edges
+    assert ("complete", "__end__") in edges
+    assert ("review", "__end__") in edges
 
     finding = _finding(quote="Day rate charged: GBP 900.")
 
@@ -395,14 +398,15 @@ def test_compiled_graph_order_and_pipeline_events(monkeypatch: pytest.MonkeyPatc
         return events, run
 
     events, run = asyncio.run(_collect())
-    assert [event["step"] for event in events] == ["extractor", "auditor", "verifier"]
+    assert [event["step"] for event in events][:3] == ["extractor", "auditor", "verifier"]
+    assert events[-1]["step"] in {"review", "complete"}
     assert all(set(event) == {"step", "message"} for event in events)
     assert run.state is not None
     assert "GBP 900" in run.state["extracted_facts"]
     assert run.state["verified_discrepancies"][0].verified is False
     assert run.state["risk_score"] == 0
     assert run.state["status_log"][0].startswith("Extractor:")
-    assert run.state["status_log"][-1].startswith("Verifier:")
+    assert run.state["status_log"][-1].startswith("Workflow:")
 
     verifier = verifier_node(
         {

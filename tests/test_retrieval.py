@@ -163,12 +163,43 @@ def test_context_keeps_conflicts_and_records_a_limit(monkeypatch: pytest.MonkeyP
         {"clause_id": "b", "doc_name": "policy.pdf", "page_number": 2, "role": "procurement_policy", "text": "Amendment: the cap on travel expenses is £410."},
         {"clause_id": "c", "doc_name": "policy.pdf", "page_number": 3, "role": "procurement_policy", "text": "x" * 400},
     ]
-    text, limited = _format_policy_clauses(clauses)
+    packed = _format_policy_clauses(clauses)
+    text, limited = packed.text, packed.character_limited
+    assert packed.token_count_method == "character_estimate"
+    assert packed.model_token_limit != packed.character_hard_limit
     assert "£800" in text and "£410" in text
     assert text.count("clause: a") == 1
     assert "Conflicting amounts" in text
     assert limited is True
     assert "x" * 50 not in text
+
+
+def test_hard_ceiling_omits_a_monetary_clause_and_blocks_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MANTIS_CONTEXT_HARD_CHARS", "80")
+    monkeypatch.setenv("MANTIS_MODEL_TOKEN_LIMIT", "100000")
+    clauses = [
+        {"clause_id": "cap", "doc_name": "policy.pdf", "page_number": 2, "text": "The cap on travel expenses is £800 for every approved journey."},
+    ]
+    packed = _format_policy_clauses(clauses)
+    assert packed.incomplete is True
+    assert packed.omitted[0]["clause_id"] == "cap"
+    assert "£800" not in packed.text
+    from app.graph import withhold_incomplete_context
+    from app.schemas import Citation, Discrepancy
+
+    finding = Discrepancy(
+        category="pricing",
+        severity="high",
+        summary="Travel over the cap.",
+        citations=[Citation(document_name="policy.pdf", page_number=2, quote="The cap on travel expenses is £800")],
+        verified=True,
+        finding_state="verified",
+        impact_confirmed=True,
+    )
+    withheld = withhold_incomplete_context([finding], packed.omitted, packed.incomplete)
+    assert withheld[0].finding_state == "unverified"
+    assert withheld[0].impact_confirmed is False
+    assert withheld[0].summary == finding.summary
 
 
 def test_untrusted_clause_text_stays_inside_the_document_block() -> None:

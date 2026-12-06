@@ -85,6 +85,17 @@ class RetrievalObservation(BaseModel):
     rank: int = Field(ge=1)
     method: Literal["memory", "pinecone"]
     latency_ms: int = Field(ge=0)
+    applicability: Literal["candidate"] = "candidate"
+
+
+class EvidenceReference(BaseModel):
+    """A page that was not sent to the model. The clause text is not included."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    clause_id: str
+    document_name: str
+    page_number: int = Field(ge=1)
 
 
 class AuditResponse(BaseModel):
@@ -116,3 +127,7 @@ class AuditResponse(BaseModel):
     retrieval_status: Literal["observed", "not_performed", "unavailable"] = "unavailable"
     retrieval_observations: List[RetrievalObservation] = Field(default_factory=list)
     context_limited: bool = False
+    context_incomplete: bool = False
+    omitted_evidence: List[EvidenceReference] = Field(default_factory=list)
+    context_token_estimate: Optional[int] = Field(default=None, ge=0)
+    model_token_limit: Optional[int] = Field(default=None, ge=1)

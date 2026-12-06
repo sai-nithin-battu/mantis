@@ -568,6 +568,7 @@ def public_observations(clauses: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "rank": clause.get("rank", 0),
                 "method": clause.get("method", "memory"),
                 "latency_ms": clause.get("latency_ms", 0),
+                "applicability": "candidate",
             }
         )
     return observations
