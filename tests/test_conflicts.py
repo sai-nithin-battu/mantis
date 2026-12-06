@@ -98,6 +98,8 @@ def test_a_cherry_picked_citation_cannot_confirm_a_conflicting_invoice() -> None
 
 
 def test_document_roles_do_not_depend_only_on_the_filename() -> None:
+    assert classify_document("dev-21-two-invoices_contract.pdf") == "contract"
+    assert classify_document("dev-21-two-invoices_invoice-a.pdf") == "invoice"
     assert classify_document("alpha.pdf", "Travel cap for audit alpha is £410.") == "procurement_policy"
     assert classify_document("notes.pdf", explicit_role="invoice") == "invoice"
     assert classify_document("alpha.pdf") == "unknown"
