@@ -143,11 +143,16 @@ def _distinct(mentions: list[_Mention]) -> list[_Mention]:
 
 
 def _applicable_contract(mentions: list[_Mention]) -> tuple[str, _Mention | None]:
-    contracts = _distinct([item for item in mentions if item.kind == "contracted"])
+    from app.roles import classify_document
+
+    found = [item for item in mentions if item.kind == "contracted"]
+    contracts = _distinct(found)
     if not contracts:
         return "missing", None
     if len(contracts) == 1:
-        return "ok", contracts[0]
+        same = [item for item in found if item.value == contracts[0].value]
+        preferred = [item for item in same if classify_document(item.document_name) == "contract"]
+        return "ok", (preferred or same)[0]
     amendments = [item for item in contracts if item.amendment]
     if len(amendments) == 1:
         return "ok", amendments[0]
