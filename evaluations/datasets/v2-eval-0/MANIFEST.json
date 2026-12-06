@@ -1,0 +1,32 @@
+{
+  "dataset_version": "v2-eval-0",
+  "label_origin": "ai_generated",
+  "review_status": "pending_human_review",
+  "human_validated": false,
+  "external_benchmark": false,
+  "distribution": "Deliberately weighted toward financial safety and false-acceptance traps. Not a representative sample of real audits.",
+  "splits": {
+    "dev": 24,
+    "hold": 24
+  },
+  "case_count": 48,
+  "finding_count": 20,
+  "acceptance_roles": {
+    "false_acceptance_trap": 30,
+    "legitimate": 14,
+    "rejection": 4
+  },
+  "outcome_fields": [
+    "genuine_discrepancy",
+    "evidence_supports_claim",
+    "closed_rule_supports_claim",
+    "monetary_calculation_possible",
+    "confirmed_discrepancy_amount_available",
+    "human_review_required",
+    "reject_before_processing"
+  ],
+  "hold_out_rule": "Do not read hold/ while changing a scorer or a prompt. Running it requires an explicit split selection.",
+  "amount_source": "Literals in build_dataset.py. app.money was not called.",
+  "checksum_file": "CHECKSUMS.sha256",
+  "file_count": 142
+}
