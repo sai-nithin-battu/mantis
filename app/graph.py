@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import time
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 from typing import Any, TypedDict
@@ -568,6 +569,70 @@ def verify_discrepancies(
     return verified, calculate_risk_score(verified)
 
 
+def _record_inference(model: Any, response: Any, stage: str, started: float) -> None:
+    """Log one completed model call without its prompt or response text."""
+    from app.observe import elapsed_ms, log_event, note_process, record_usage, usage_from_message
+
+    provider = "offline" if getattr(model, "offline", False) else "groq"
+    fallback = "primary"
+    if provider == "offline":
+        note_process("fallbacks")
+        log_event(
+            "local_fallback_activated",
+            stage=stage,
+            provider="offline",
+            fallback="rules",
+            outcome="ok",
+        )
+        token_usage = record_usage(None, provider=provider)
+        fallback = "rules"
+    else:
+        token_usage = record_usage(usage_from_message(response), provider=provider)
+        if getattr(model, "used_fallback", False):
+            note_process("provider_failures")
+            note_process("fallbacks")
+            fallback = "secondary-model"
+            log_event(
+                "provider_failure",
+                stage=stage,
+                provider="groq",
+                fallback=fallback,
+                outcome="fallback",
+                error_category="provider",
+            )
+    log_event(
+        "model_inference_completed",
+        stage=stage,
+        provider=provider,
+        fallback=fallback,
+        outcome="ok",
+        duration_ms=elapsed_ms(started),
+        token_usage=token_usage,
+    )
+
+
+def _invoke_model(model: Any, messages: Any, stage: str) -> Any:
+    """Call the model and record failure or completion. The error text is dropped."""
+    started = time.perf_counter()
+    try:
+        response = model.invoke(messages)
+    except Exception:
+        from app.observe import elapsed_ms, log_event, note_process
+
+        note_process("provider_failures")
+        log_event(
+            "provider_failure",
+            stage=stage,
+            provider="groq",
+            outcome="error",
+            error_category="provider",
+            duration_ms=elapsed_ms(started),
+        )
+        raise
+    _record_inference(model, response, stage, started)
+    return response
+
+
 def extractor_node(state: AuditState) -> dict[str, Any]:
     """Send page-tagged document text to ChatGroq and store the extracted facts."""
     pages = state.get("pages", [])
@@ -591,11 +656,13 @@ def extractor_node(state: AuditState) -> dict[str, Any]:
 
     alerts = scan_pages(pages)
     model = get_chat_model()
-    response = model.invoke(
+    response = _invoke_model(
+        model,
         [
             SystemMessage(content=_EXTRACTOR_SYSTEM),
             HumanMessage(content=wrap_untrusted_document(tagged)),
-        ]
+        ],
+        "extractor",
     )
     facts = _message_text(response).strip()
     note = "Extractor: extracted financial figures, payment terms, rates, dates, and policy rules."
@@ -748,8 +815,13 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
         scope = _scope_from_state(state)
         if scope is None:
             policy_clauses = []
-            logging.getLogger("mantis").info(
-                "Policy retrieval was refused because the audit id was missing."
+            from app.observe import log_event
+
+            log_event(
+                "retrieval_completed",
+                stage="retrieval",
+                outcome="skipped",
+                error_category="retrieval",
             )
         else:
             policy_clauses = retrieve_policy_clauses(query, scope, top_k=5)
@@ -758,7 +830,9 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
     messages = _auditor_messages(state, policy_clauses)
     try:
         structured = llm.with_structured_output(DiscrepancyBatch)
+        auditor_started = time.perf_counter()
         discrepancies = _coerce_batch(structured.invoke(messages))
+        _record_inference(llm, discrepancies, "auditor", auditor_started)
         auditor_note = (
             f"Auditor: structured output produced {len(discrepancies)} discrepancy(ies)."
         )
@@ -770,14 +844,28 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
             auditor_note += f" The request used {llm.active_model} after the primary model failed."
         log = _append_log(state, auditor_note)
     except Exception as exc:
-        # Log only the exception type. Provider messages can echo request data.
+        # The status line keeps the exception type only. Provider messages can echo request data.
+        from app.observe import log_event, note_process
+
+        note_process("provider_failures")
+        log_event(
+            "provider_failure",
+            stage="auditor",
+            provider="groq",
+            outcome="error",
+            error_category="provider",
+        )
         log = _append_log(
             state,
             "Auditor: structured output failed "
             f"({exc.__class__.__name__}). Fell back to JSON parsing.",
         )
         try:
-            response = llm.invoke([*messages, HumanMessage(content=_JSON_FALLBACK_INSTRUCTION)])
+            response = _invoke_model(
+                llm,
+                [*messages, HumanMessage(content=_JSON_FALLBACK_INSTRUCTION)],
+                "auditor",
+            )
             discrepancies, skipped = parse_discrepancy_payload(_message_text(response))
             fallback_note = (
                 f"Auditor: JSON fallback produced {len(discrepancies)} discrepancy(ies)."
@@ -801,7 +889,16 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
 def verifier_node(state: AuditState) -> dict[str, Any]:
     """Confirm each citation against the source pages and set the risk score."""
     raw = list(state.get("raw_discrepancies", []))
+    verify_started = time.perf_counter()
     verified, risk_score = verify_discrepancies(state.get("pages", []), raw)
+    from app.observe import elapsed_ms, log_event
+
+    log_event(
+        "citation_verification_completed",
+        stage="verifier",
+        outcome="ok",
+        duration_ms=elapsed_ms(verify_started),
+    )
     matched = 0
     total = 0
     for item in verified:

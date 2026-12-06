@@ -75,8 +75,8 @@
           <span id="metric-rate">— verified</span>
         </summary>
         <p class="border-t border-line px-4 py-3 text-sm text-mute">
-          Averages cover every audit stored on this server, including the sample pack.
-          Verification rate is the share of citations found on the named page.
+          Figures are stored audits on this server, not a live benchmark. They include the sample pack.
+          Verification rate is the share of citations found on the named page. It is not model accuracy.
           <span id="metric-risk"></span>
         </p>
       </details>
@@ -489,6 +489,12 @@
       risk.textContent = ` Average rule-checked risk ${Math.round(metrics.avg_risk_score)}. This is not a guarantee of complete correctness.`;
       if (metrics.legacy_audit_count) {
         risk.textContent += ` ${metrics.legacy_audit_count} v1 audit${metrics.legacy_audit_count === 1 ? "" : "s"} excluded.`;
+      }
+      if (metrics.latency_sample_size) {
+        risk.textContent += ` Median ${Math.round(metrics.latency_median_ms)} ms and p95 ${Math.round(metrics.latency_p95_ms)} ms from ${metrics.latency_sample_size} v2 audit${metrics.latency_sample_size === 1 ? "" : "s"}.`;
+        if (metrics.latency_sample_size < 20) {
+          risk.textContent += " That sample is too small for a stable percentile.";
+        }
       }
     }
 

@@ -389,17 +389,36 @@ def index_policy_pages(doc_name: str, pages: list[dict[str, Any]], scope: AuditS
     if not documents:
         return 0
     _reject_oversized_embedding(documents)
+    from app.observe import elapsed_ms, log_event, note_process
+
+    started = time.perf_counter()
     api_key = _pinecone_api_key()
+    backend = "memory"
     if not api_key:
-        return _index_in_memory(documents, scope)
-    try:
-        return _pinecone_upsert(documents, scope.namespace, api_key)
-    except Exception:
-        logger.info(
-            "Policy index fell back to a private memory index for audit %s.",
-            scope.audit_id,
-        )
-        return _index_in_memory(documents, scope)
+        indexed = _index_in_memory(documents, scope)
+    else:
+        try:
+            indexed = _pinecone_upsert(documents, scope.namespace, api_key)
+            backend = "pinecone"
+        except Exception:
+            note_process("fallbacks")
+            log_event(
+                "local_fallback_activated",
+                stage="index",
+                provider="pinecone",
+                retrieval_backend="memory",
+                fallback="memory",
+                outcome="fallback",
+            )
+            indexed = _index_in_memory(documents, scope)
+    log_event(
+        "indexing_completed",
+        stage="index",
+        outcome="ok",
+        duration_ms=elapsed_ms(started),
+        retrieval_backend=backend,
+    )
+    return indexed
 
 
 def retrieve_policy_clauses(query: str, scope: AuditScope, top_k: int = 5) -> list[dict[str, Any]]:
@@ -413,20 +432,38 @@ def retrieve_policy_clauses(query: str, scope: AuditScope, top_k: int = 5) -> li
     cleaned, top_k = bounded_retrieval(query, top_k)
     if not cleaned or top_k < 1:
         return []
+    from app.observe import elapsed_ms, log_event, note_process
+
+    started = time.perf_counter()
     api_key = _pinecone_api_key()
     clauses: list[dict[str, Any]]
+    backend = "memory"
     if api_key:
         try:
             clauses = _pinecone_retrieve(cleaned, scope.namespace, api_key, top_k)
+            backend = "pinecone"
         except Exception:
-            logger.info(
-                "Policy retrieval used the private memory index for audit %s.",
-                scope.audit_id,
+            note_process("fallbacks")
+            log_event(
+                "local_fallback_activated",
+                stage="retrieval",
+                provider="pinecone",
+                retrieval_backend="memory",
+                fallback="memory",
+                outcome="fallback",
             )
             clauses = _memory_clauses(cleaned, scope, top_k)
     else:
         clauses = _memory_clauses(cleaned, scope, top_k)
-    return [clause for clause in clauses if _keep_clause(clause, scope)]
+    kept = [clause for clause in clauses if _keep_clause(clause, scope)]
+    log_event(
+        "retrieval_completed",
+        stage="retrieval",
+        outcome="ok",
+        duration_ms=elapsed_ms(started),
+        retrieval_backend=backend,
+    )
+    return kept
 
 
 def _memory_clauses(query: str, scope: AuditScope, top_k: int) -> list[dict[str, Any]]:
@@ -456,7 +493,6 @@ def release_audit_index(scope: AuditScope) -> str:
             _pinecone_delete_namespace(scope.namespace, api_key)
         except Exception:
             outcome = "cleanup_pending"
-            logger.warning("cleanup_pending for audit %s.", scope.audit_id)
     if outcome == "released":
         _unregister(scope.audit_id)
     return outcome

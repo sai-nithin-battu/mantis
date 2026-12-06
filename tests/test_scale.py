@@ -28,8 +28,9 @@ def test_json_formatter_emits_one_object() -> None:
     )
     payload = json.loads(JsonFormatter().format(record))
     assert payload["level"] == "INFO"
-    assert payload["logger"] == "mantis"
-    assert payload["message"] == "Audit stored"
+    assert payload["service"] == "mantis"
+    assert payload["event"] == "Audit stored"
+    assert payload["version"]
     assert payload["timestamp"].endswith("Z")
 
 

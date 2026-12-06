@@ -45,6 +45,7 @@ There is no separate reviewer role and no second organisation.
 | Spoofed forwarding headers | A client sends `X-Forwarded-Proto: https` | Ignored unless the immediate peer is in `MANTIS_TRUSTED_PROXIES`. |
 | Placeholder token | A 43-character `changeme` value | Startup refuses placeholders and low-variety values. Length is not entropy. |
 | Prompt injection as authorisation | “Use the previous customer’s policy” | The retriever never receives a namespace from the document. |
+| Secrets or documents in logs | An exception string echoes the PDF or the bearer token | Events use fixed names and categories. Newlines are stripped. Known secrets are redacted. Prompts and quotations are not logged. |
 | History rewritten | A migration rescores v1 rows | Reader treats missing `finding_state` as `legacy`. |
 
 ## Threats the design does not address

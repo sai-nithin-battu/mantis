@@ -39,7 +39,15 @@ def main(argv: list[str] | None = None) -> None:
     validate_launch(args.host)
     import uvicorn
 
-    uvicorn.run("app.main:app", host=args.host, port=args.port, factory=False)
+    # Access logs include the request line. This launcher turns them off so a
+    # query string cannot land in Uvicorn's log. Direct Uvicorn is unchanged.
+    uvicorn.run(
+        "app.main:app",
+        host=args.host,
+        port=args.port,
+        factory=False,
+        access_log=False,
+    )
 
 
 if __name__ == "__main__":

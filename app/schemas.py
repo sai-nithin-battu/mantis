@@ -83,7 +83,13 @@ class AuditResponse(BaseModel):
     status: Literal["completed", "failed"]
     risk_score: int = Field(ge=0, le=100)
     discrepancies: List[Discrepancy]
-    latency_ms: int = Field(ge=0)
+    latency_ms: int = Field(
+        ge=0,
+        description=(
+            "Milliseconds from the start of parsing through persistence. "
+            "Stage timings are log fields, not this number."
+        ),
+    )
     citation_verification_rate: float = Field(ge=0.0, le=1.0)
     documents_analysed: List[str]
     security_alerts: List[str] = Field(default_factory=list)

@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, Response, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -35,10 +35,27 @@ from app.access import (
     rate_limit_allows,
 )
 
+from app import __version__
 from app.database import get_metrics, init_db, list_audits, save_audit
 from app.graph import load_project_env, quote_found_on_page, run_audit_pipeline
 from app.money import summarise_financial_total
 from app.logging_config import configure_logging
+from app.observe import (
+    bind_audit_id,
+    bind_client_correlation_id,
+    bind_request_id,
+    client_correlation_id,
+    current_client_correlation_id,
+    current_request_id,
+    elapsed_ms,
+    log_event,
+    mint_request_id,
+    note_process,
+    process_snapshot,
+    reset_audit_id,
+    reset_client_correlation_id,
+    reset_request_id,
+)
 from app.parser import MAX_PAGES, MAX_TOTAL_CHARS, extract_pages_from_pdf
 from app.policy_index import WorkloadLimit
 from app.policy_index import (
@@ -94,16 +111,32 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="Mantis",
     summary="Enterprise multi-agent financial auditing.",
-    version="0.3.0",
+    version=__version__,
     lifespan=lifespan,
 )
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.middleware("http")
-async def guard_requests(request, call_next):  # type: ignore[no-untyped-def]
+async def guard_requests(request: Request, call_next):  # type: ignore[no-untyped-def]
     """Apply exposure rules before a route can parse a document or call a model."""
+    request_token = bind_request_id(mint_request_id())
+    correlation = client_correlation_id(request.headers.get("x-request-id"))
+    correlation_token = bind_client_correlation_id(correlation)
     path = request.url.path
+    try:
+        response = await _guard_requests(request, call_next, path)
+        response.headers["X-Request-ID"] = current_request_id()
+        if current_client_correlation_id():
+            response.headers["X-Correlation-ID"] = current_client_correlation_id()
+        return response
+    finally:
+        reset_client_correlation_id(correlation_token)
+        reset_request_id(request_token)
+
+
+async def _guard_requests(request: Request, call_next, path: str):  # type: ignore[no-untyped-def]
+    """Return the guarded response. The request id is already bound."""
     if docs_are_hidden(path):
         return JSONResponse(status_code=404, content={"detail": "Not found."})
     scheme, host, origin_netloc = effective_transport(
@@ -114,10 +147,19 @@ async def guard_requests(request, call_next):  # type: ignore[no-untyped-def]
         headers=request.headers,
     )
     if not host_is_allowed(host):
+        log_event("request_rejected", outcome="denied", error_category="configuration", stage="api")
         return JSONResponse(status_code=400, content={"detail": "This host is not allowed."})
     if https_is_required(scheme=scheme, hostname=host):
+        log_event("request_rejected", outcome="denied", error_category="configuration", stage="api")
         return JSONResponse(status_code=403, content={"detail": "Network mode requires HTTPS."})
     if not content_length_allows(request.headers.get("content-length")):
+        note_process("limit_rejections")
+        log_event(
+            "resource_limit_exceeded",
+            outcome="denied",
+            error_category="limit",
+            stage="api",
+        )
         return JSONResponse(
             status_code=413,
             content={"detail": "The request body exceeds the 16 MB limit."},
@@ -129,8 +171,16 @@ async def guard_requests(request, call_next):  # type: ignore[no-untyped-def]
             netloc=origin_netloc,
             host=host,
         ):
+            log_event("request_rejected", outcome="denied", error_category="configuration", stage="api")
             return JSONResponse(status_code=403, content={"detail": "Cross-origin request refused."})
         if not rate_limit_allows():
+            note_process("rate_limit_rejections")
+            log_event(
+                "resource_limit_exceeded",
+                outcome="denied",
+                error_category="limit",
+                stage="api",
+            )
             return JSONResponse(
                 status_code=429,
                 content={
@@ -145,6 +195,13 @@ async def guard_requests(request, call_next):  # type: ignore[no-untyped-def]
             and exposure() == "network"
             and not caller_is_authorised(request.headers)
         ):
+            note_process("auth_failures")
+            log_event(
+                "authentication_rejected",
+                outcome="denied",
+                error_category="authentication",
+                stage="api",
+            )
             return JSONResponse(status_code=401, content={"detail": "Unauthorised."})
     return await call_next(request)
 
@@ -274,6 +331,8 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
     isolation.
     """
     if not audit_budget_allows():
+        note_process("limit_rejections")
+        log_event("resource_limit_exceeded", outcome="denied", error_category="limit", stage="api")
         raise HTTPException(
             status_code=429,
             detail=(
@@ -284,6 +343,8 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
     try:
         await asyncio.wait_for(_AUDIT_SLOTS.acquire(), timeout=0.05)
     except TimeoutError as exc:
+        note_process("limit_rejections")
+        log_event("resource_limit_exceeded", outcome="denied", error_category="limit", stage="api")
         raise HTTPException(
             status_code=429,
             detail="Two audits are already running. Try again in a moment.",
@@ -293,22 +354,78 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
         owner_principal="shared-secret" if exposure() == "network" else "local",
         document_names=tuple(name for name, _payload in documents),
     )
+    audit_token = bind_audit_id(scope.audit_id)
     register_inflight(scope)
+    started = time.perf_counter()
+    note_process("audits_started")
+    log_event("audit_started", stage="api", outcome="started")
     try:
-        pages = _extract_documents(documents)
+        parse_started = time.perf_counter()
         try:
-            state, latency_ms = await _execute(pages, scope)
+            pages = _extract_documents(documents)
+        except HTTPException:
+            note_process("audits_failed")
+            note_process("limit_rejections")
+            log_event(
+                "audit_failed",
+                stage="parse",
+                outcome="error",
+                error_category="parse",
+                duration_ms=elapsed_ms(started),
+            )
+            raise
+        log_event(
+            "document_parsing_completed",
+            stage="parse",
+            outcome="ok",
+            duration_ms=elapsed_ms(parse_started),
+        )
+        try:
+            state, pipeline_ms = await _execute(pages, scope)
+            log_event(
+                "pipeline_completed",
+                stage="pipeline",
+                outcome="ok",
+                duration_ms=pipeline_ms,
+            )
         except WorkloadLimit as exc:
+            note_process("audits_failed")
+            note_process("limit_rejections")
+            log_event(
+                "resource_limit_exceeded",
+                stage="index",
+                outcome="denied",
+                error_category="limit",
+                duration_ms=elapsed_ms(started),
+            )
+            log_event("audit_failed", stage="index", outcome="error", error_category="limit")
             raise HTTPException(
                 status_code=413,
                 detail="The policy text is too large to embed in this process.",
             ) from exc
         except RuntimeError as exc:
+            note_process("audits_failed")
+            log_event(
+                "audit_failed",
+                stage="pipeline",
+                outcome="error",
+                error_category="internal",
+                duration_ms=elapsed_ms(started),
+            )
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except HTTPException:
+            note_process("audits_failed")
+            log_event("audit_failed", stage="pipeline", outcome="error", error_category="internal")
             raise
         except Exception as exc:
-            logger.exception("Audit pipeline failed")
+            note_process("audits_failed")
+            log_event(
+                "audit_failed",
+                stage="pipeline",
+                outcome="error",
+                error_category="internal",
+                duration_ms=elapsed_ms(started),
+            )
             raise HTTPException(
                 status_code=500,
                 detail="The audit failed before a result could be saved.",
@@ -344,19 +461,61 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
             financial_total_status=money_total[1],  # type: ignore[index]
             financial_total_reason=money_total[2],
             discrepancies=discrepancies,
-            latency_ms=max(0, latency_ms),
+            latency_ms=0,
             citation_verification_rate=_verification_rate(pages, discrepancies),
             documents_analysed=[name for name, _payload in documents],
             security_alerts=[str(alert) for alert in state.get("security_alerts", [])],
             created_at=created_at,
         )
+        log_event(
+            "financial_calculation_completed",
+            stage="money",
+            outcome=str(money_total[1]),
+        )
+        try:
+            save_audit(audit)
+        except Exception as exc:
+            note_process("audits_failed")
+            log_event(
+                "audit_failed",
+                stage="persistence",
+                outcome="error",
+                error_category="persistence",
+                duration_ms=elapsed_ms(started),
+            )
+            raise HTTPException(
+                status_code=500,
+                detail="The audit result could not be saved.",
+            ) from exc
+        log_event("audit_persistence_completed", stage="persistence", outcome="ok")
+        audit.latency_ms = elapsed_ms(started)
         save_audit(audit)
+        note_process("audits_succeeded")
+        log_event(
+            "audit_completed",
+            stage="api",
+            outcome="ok",
+            duration_ms=audit.latency_ms,
+        )
         return audit
     finally:
         try:
-            release_audit_index(scope)
+            cleanup = release_audit_index(scope)
         except Exception:
-            logger.exception("Policy index cleanup failed after the audit finished.")
+            note_process("cleanup_failures")
+            log_event(
+                "cleanup_pending",
+                stage="cleanup",
+                outcome="error",
+                error_category="cleanup",
+            )
+        else:
+            if cleanup == "cleanup_pending":
+                note_process("cleanup_failures")
+                log_event("cleanup_pending", stage="cleanup", outcome="pending", error_category="cleanup")
+            else:
+                log_event("cleanup_completed", stage="cleanup", outcome="ok")
+        reset_audit_id(audit_token)
         _AUDIT_SLOTS.release()
 
 
@@ -407,6 +566,8 @@ def recent_audits(limit: int = 20) -> list[AuditResponse]:
 
 
 @app.get("/api/metrics")
-def metrics() -> dict[str, int | float]:
-    """Return volume, latency, risk, and citation-verification averages."""
-    return dict(get_metrics())
+def metrics() -> dict[str, object]:
+    """Return stored v2 figures and counters for this process."""
+    payload: dict[str, object] = dict(get_metrics())
+    payload["process"] = process_snapshot()
+    return payload

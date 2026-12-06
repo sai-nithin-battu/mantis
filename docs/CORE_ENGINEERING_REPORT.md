@@ -1,6 +1,6 @@
 # Core engineering report
 
-Phases A to C are committed locally on `develop/v2.0`. Phase A is `5b98aae`, Phase B is `44941e5`, and Phase C is `94f92ab`. Phase D is this security work. Phase E has not started. No live Groq or Pinecone call was made. Additional spend is £0. `main` and the tag `v1.0.0` remain at `d22cd4cc3071baac235c48611629ee747faa997a`. Nothing has been pushed.
+Phases A to C are committed locally on `develop/v2.0`. Phase A is `5b98aae`, Phase B is `44941e5`, and Phase C is `94f92ab`. Phase D is local commit `6831aec`. Phase E, structured logs, is implemented and not committed. No live Groq or Pinecone call was made. Additional spend is £0. `main` and the tag `v1.0.0` remain at `d22cd4cc3071baac235c48611629ee747faa997a`. Nothing has been pushed.
 
 ## Phase A — audit isolation
 
@@ -97,6 +97,24 @@ Uploads over 8 MB and files that are not PDFs are rejected before the pipeline. 
 
 `PYTHONPATH=. python3 -m pytest -q` on 6 December 2026, after the security review: **74 passed in 3.63s**. Python 3.12.3. `GROQ_API_KEY` and `PINECONE_API_KEY` were unset. No live Groq or Pinecone call was made. Additional spend is £0. This is not the historical CI result.
 
+## Phase E — structured logs
+
+### Problem
+
+A failure and a slow audit were plain sentences. Two concurrent audits could not be separated in the log, and the monitoring averages mixed nothing about failures, fallbacks, or tokens because those were not recorded.
+
+### What changed
+
+Stderr is one JSON object per line: UTC time, level, event, service, and version, plus the stage, duration, outcome, and error category when that event has them. Every request gets a new server `request_id`. A valid client token is stored separately as `client_correlation_id`. Both sit in `contextvars` for the request task, including a sync endpoint running on the worker thread. A thread started without a copied context does not see them. Newlines in values are flattened. A logging fault does not replace the audit error. Stored `latency_ms` is the time from parsing through persistence. `pipeline_completed` is only the graph. Median and p95 are nearest-rank over those stored v2 rows, and the note says they are not a live benchmark. Fewer than 20 rows is called out. Token totals stay null when usage was not reported.
+
+The audit path records start, parse, index, retrieval, inference, citation verification, the financial outcome, persistence, completion, failure, and cleanup. Authentication rejects and limit rejects are events. Provider failures and local fallbacks are events. Token counts are stored only when the provider reports them. Otherwise the field is `unavailable`, not zero.
+
+`/api/metrics` keeps v1 rows in `legacy_audit_count`. Median, p95, citation rate, finding counts, and confirmed-loss counts use v2 rows. The citation rate is quotes found on the page, not model accuracy. Percentiles from fewer than 20 v2 audits are labelled as a small sample. Process counters cover failures, fallbacks, auth failures, rate limits, and tokens since this process started. They are not a provider quota. The process does not open a log file.
+
+### Tests in this session
+
+`PYTHONPATH=. python3 -m pytest -q` on 6 December 2026, after the logging work: **81 passed in 3.58s**. Python 3.12.3. `GROQ_API_KEY` and `PINECONE_API_KEY` were unset. No live Groq or Pinecone call was made. Additional spend is £0. This is not the historical CI result. Phase E is not committed.
+
 ## Not started
 
-Richer log fields. Historical `BENCHMARKS.md` was not edited and was not re-run.
+PostgreSQL, MCP, a broader evaluation pack, OpenTelemetry, and Langfuse. Historical `BENCHMARKS.md` was not edited and was not re-run.
