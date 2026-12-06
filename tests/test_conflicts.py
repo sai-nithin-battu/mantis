@@ -94,7 +94,7 @@ def test_a_cherry_picked_citation_cannot_confirm_a_conflicting_invoice() -> None
     verified, _score = verify_discrepancies(pages, [claim])
     assert verified[0].finding_state == "unverified"
     assert verified[0].impact_confirmed is False
-    assert confirmation_block(pages, claim.summary, {"invoice.pdf", "contract.pdf"})
+    assert confirmation_block(pages, claim.summary, claim.citations)
 
 
 def test_document_roles_do_not_depend_only_on_the_filename() -> None:

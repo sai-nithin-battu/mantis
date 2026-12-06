@@ -250,7 +250,7 @@ def rate_findings(pages: list[object]) -> list[Discrepancy]:
     return findings
 
 
-def confirmation_block(pages: list[object], summary: str, cited_documents: set[str]) -> str | None:
+def confirmation_block(pages: list[object], summary: str, citations: list[object]) -> str | None:
     """Block a confirmed rate loss when the pages themselves conflict.
 
     The check uses the source pages, not only the citations a reviewer chose.
@@ -262,6 +262,10 @@ def confirmation_block(pages: list[object], summary: str, cited_documents: set[s
         re.IGNORECASE,
     ):
         return None
+    cited_documents = {
+        str(getattr(citation, "document_name", None) or citation.get("document_name"))  # type: ignore[union-attr]
+        for citation in citations
+    }
     blocks = _blocks(pages)
     mentions = _mentions(blocks)
     billed = [item for item in mentions if item.kind == "billed" and item.document_name in cited_documents]
@@ -276,12 +280,12 @@ def confirmation_block(pages: list[object], summary: str, cited_documents: set[s
     from app.roles import classify_document
 
     by_name = {name: body for name, _page, body in blocks}
-    for mention in mentions:
-        if mention.document_name not in cited_documents:
-            continue
-        role = classify_document(mention.document_name, by_name.get(mention.document_name, ""))
-        if mention.kind == "billed" and role == "contract":
+    for citation in citations:
+        document_name = str(getattr(citation, "document_name", None) or citation.get("document_name"))  # type: ignore[union-attr]
+        quote = str(getattr(citation, "quote", None) or citation.get("quote"))  # type: ignore[union-attr]
+        role = classify_document(document_name, by_name.get(document_name, ""))
+        if _BILLED.search(quote) and role == "contract":
             return "The billed rate is on a contract document, so the roles are not confirmed."
-        if mention.kind == "contracted" and role == "invoice":
+        if _CONTRACT.search(quote) and role == "invoice":
             return "The contracted rate is on an invoice, so the roles are not confirmed."
     return None

@@ -525,11 +525,7 @@ def verify_discrepancies(
         assessment = assess_claim(discrepancy)
         from app.conflicts import confirmation_block
 
-        blocked = confirmation_block(
-            pages,
-            discrepancy.summary,
-            {citation.document_name for citation in discrepancy.citations},
-        )
+        blocked = confirmation_block(pages, discrepancy.summary, list(discrepancy.citations))
         validated = quotes_exist and assessment.validated and blocked is None
         if not quotes_exist:
             reason = "A cited quote was not found on the named page."
