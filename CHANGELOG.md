@@ -6,7 +6,7 @@ Dates are in UTC.
 
 ## Unreleased
 
-Changes on `develop/v2.0` after the v1.0.0 tag. Phase A is committed locally and has not been pushed. Phase B is implemented and is not committed.
+Changes on `develop/v2.0` after the v1.0.0 tag. Phase A is `5b98aae` and Phase B is `44941e5`. Phase C uses `feat: calculate monetary impact with Decimal`. Nothing has been pushed.
 
 - Added `.cursor/rules/mantis-v2-constraints.mdc` with the £0, history, and approval constraints.
 - Added `docs/ZERO_COST_POLICY.md`.
@@ -15,7 +15,8 @@ Changes on `develop/v2.0` after the v1.0.0 tag. Phase A is committed locally and
 - Added the readiness assessment: `docs/PRODUCTION_READINESS.md`, `docs/SKILL_GAP_ANALYSIS.md`, and `docs/TECHNOLOGY_DECISIONS.md`.
 - Added the architecture design: `docs/ARCHITECTURE.md`, `docs/DATA_FLOW.md`, `docs/THREAT_MODEL.md`, `docs/ARCHITECTURAL_DECISIONS.md`, and `docs/IMPLEMENTATION_PLAN.md`.
 - Phase A, local commit `5b98aae`: request-scoped policy retrieval. Audits cannot read each other's indexes. This is not user or tenant isolation, and the Pinecone checks are mocked. New ids use 128 bits. Historical 12-hex ids still load. One API process is enforced with a file lock.
-- Phase B: a finding is validated only when its quote is on the named page and a closed rule binds each value to the correct financial field. Reversed roles, conflicting citations, exceptions, and copied quotations stay unconfirmed. The rule-checked risk score counts only validated findings and is not a guarantee of complete audit correctness. Stored v1 rows keep their scores. `financial_impact` is not a confirmed amount.
+- Phase B, local commit `44941e5`: a finding is validated only when its quote is on the named page and a closed rule binds each value to the correct financial field. Reversed roles, conflicting citations, exceptions, and copied quotations stay unconfirmed. The rule-checked risk score counts only validated findings and is not a guarantee of complete audit correctness. Stored v1 rows keep their scores.
+- Phase C: confirmed losses come from `Decimal` calculations. A unit-rate overcharge and a spending limit can be confirmed discrepancies. A VAT result and a zero difference are calculations, not losses. The same loss is counted once. A second invoice is counted separately. Overlapping rules on the same page withhold the total. The model's figure stays a reported amount.
 
 ## v1.0.0 — 28 November 2026
 

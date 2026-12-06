@@ -49,6 +49,28 @@ The mock evaluation plants the source quotes as the finding summary, then adds o
 
 `PYTHONPATH=. python3 -m pytest -q` on 6 December 2026, after the claim review: **49 passed in 3.25s**. Python 3.12.3. `GROQ_API_KEY` and `PINECONE_API_KEY` were unset by `tests/conftest.py`. This is not the historical CI result and it is not a new live benchmark.
 
+## Phase C — deterministic money
+
+### Problem
+
+The offline reviewer multiplied rates with `float`. On the Groq path, `financial_impact` was whatever text the model returned. A citation could be real and the pound figure still wrong.
+
+### What changed
+
+`app/money.py` is the only place that produces a confirmed amount. It uses `Decimal` and rounds to pence with `ROUND_HALF_UP`. The supported calculations are a unit-rate overcharge, a spending limit or cap, and VAT when both the net amount and the rate are present. GBP only. Mixed currencies are not converted.
+
+£160 against £110 for 10 hours is a confirmed discrepancy of £500.00. The same rates with no quantity leave a £50.00 unit difference and an unconfirmed total. A £500 cap and £650 of eligible spend is a confirmed discrepancy of £150.00. Net £100 at 20% VAT calculates £20.00. That VAT figure is information, not a loss, and it is excluded from the confirmed total. A zero difference is a valid calculation and is not a financial violation. A lower invoiced rate stays in review because it may be a credit note. Zero quantity is not replaced with one. NaN, Infinity, excessive scale, and amounts above £1 trillion stay in review. A quantity from another invoice is not applied to the rate.
+
+The same loss on the same invoice is counted once. The same loss on a second invoice is counted again. When two different rules apply to the same document and page, the confirmed total is withheld because the losses may overlap.
+
+Each input keeps its document, page, and quote. `impact_confirmed` is true only when the calculation status is `confirmed` and those quotes are on the named pages. `financial_impact` remains the reported figure. `confirmed_financial_total` adds confirmed GBP amounts once each.
+
+The offline reviewer and the verifier both call `calculate`. A late-fee percentage can still be a validated claim. It does not become a confirmed GBP amount.
+
+### Tests in this session
+
+`PYTHONPATH=. python3 -m pytest -q` on 6 December 2026, after the financial review: **64 passed in 3.53s**. Python 3.12.3. No live Groq or Pinecone call was made. Additional spend is £0. This is not the historical CI result and it is not a new live benchmark.
+
 ## Not started
 
-The Decimal calculator, network authentication, and the richer log fields. Historical `BENCHMARKS.md` was not edited and was not re-run.
+Network authentication and the richer log fields. Historical `BENCHMARKS.md` was not edited and was not re-run.

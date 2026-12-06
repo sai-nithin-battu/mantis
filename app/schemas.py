@@ -19,6 +19,44 @@ class Citation(BaseModel):
     quote_on_page: Optional[bool] = None
 
 
+class MoneyInput(BaseModel):
+    """One value used by the calculator, with the line it came from."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: Literal[
+        "invoiced_rate",
+        "contracted_rate",
+        "quantity",
+        "expenditure",
+        "limit",
+        "net",
+        "vat_rate",
+        "gross",
+    ]
+    amount: str
+    currency: Optional[Literal["GBP", "USD", "EUR"]] = None
+    document_name: str
+    page_number: int = Field(ge=1)
+    quote: str
+
+
+class FinancialCalculation(BaseModel):
+    """A deterministic result. The model does not supply ``amount``."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    calculation_type: Literal["unit_rate_overcharge", "spending_limit", "vat"]
+    inputs: List[MoneyInput] = Field(min_length=1)
+    formula: str
+    amount: Optional[str] = None
+    unit_amount: Optional[str] = None
+    currency: Optional[Literal["GBP"]] = None
+    status: Literal["confirmed", "review"]
+    effect: Literal["discrepancy", "no_difference", "information", "review"] = "review"
+    review_reason: Optional[str] = None
+
+
 class Discrepancy(BaseModel):
     """One finding raised by the audit, with at least one citation."""
 
@@ -33,6 +71,7 @@ class Discrepancy(BaseModel):
     finding_state: Optional[Literal["proposed", "verified", "unverified", "review_confirmed"]] = None
     impact_confirmed: bool = False
     review_reason: Optional[str] = None
+    calculation: Optional[FinancialCalculation] = None
 
 
 class AuditResponse(BaseModel):
@@ -52,3 +91,6 @@ class AuditResponse(BaseModel):
     scoring_label: Optional[Literal["v1", "confirmed"]] = None
     confirmed_risk_score: Optional[int] = Field(default=None, ge=0, le=100)
     unconfirmed_count: int = Field(default=0, ge=0)
+    confirmed_financial_total: Optional[str] = None
+    financial_total_status: Optional[Literal["confirmed", "review"]] = None
+    financial_total_reason: Optional[str] = None

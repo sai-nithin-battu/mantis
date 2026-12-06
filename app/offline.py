@@ -12,7 +12,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from app.schemas import Citation, Discrepancy
+from app.money import calculate
+from app.schemas import Citation, Discrepancy, MoneyInput
 
 # Stop at the next page tag or at the end of an untrusted-document wrapper.
 # A later section must not be attributed to the page that came before it.
@@ -42,6 +43,7 @@ class _Hit:
     page_number: int
     line: str
     value: float
+    raw: str
 
 
 def _money(raw: str) -> float:
@@ -105,7 +107,13 @@ def _hits(pages: list[tuple[str, int, str]], pattern: re.Pattern[str]) -> list[_
     for name, number, body in pages:
         for match in pattern.finditer(body):
             found.append(
-                _Hit(name, number, _quote(body, match.start(), match.end()), _money(match.group(1)))
+                _Hit(
+                    name,
+                    number,
+                    _quote(body, match.start(), match.end()),
+                    _money(match.group(1)),
+                    match.group(1),
+                )
             )
     return found
 
@@ -128,16 +136,33 @@ def _collect_money_lines(
             quote = _quote(body, match.start(), match.end())
             if not predicate(quote):
                 continue
-            hits.append(_Hit(name, number, quote, _money(match.group(1))))
+            hits.append(_Hit(name, number, quote, _money(match.group(1)), match.group(1)))
     return hits
 
 
-def _hours(pages: list[tuple[str, int, str]]) -> float | None:
-    for _name, _number, body in pages:
+def _hours(pages: list[tuple[str, int, str]]) -> _Hit | None:
+    for name, number, body in pages:
         match = _HOURS.search(body)
         if match is not None:
-            return _money(match.group(1))
+            return _Hit(
+                name,
+                number,
+                _quote(body, match.start(), match.end()),
+                _money(match.group(1)),
+                match.group(1),
+            )
     return None
+
+
+def _input(name: str, hit: _Hit, currency: str | None = "GBP") -> MoneyInput:
+    return MoneyInput(
+        name=name,  # type: ignore[arg-type]
+        amount=hit.raw,
+        currency=currency,  # type: ignore[arg-type]
+        document_name=hit.document_name,
+        page_number=hit.page_number,
+        quote=hit.line,
+    )
 
 
 def _citation(hit: _Hit) -> Citation:
@@ -159,13 +184,12 @@ def review_tagged_text(tagged: str) -> list[Discrepancy]:
         high = max(rates, key=lambda hit: hit.value)
         if high.value > low.value:
             hours = _hours(pages)
-            if hours is None:
-                impact = f"{_gbp(high.value - low.value)} per hour above the lowest stated rate"
-            else:
-                impact = (
-                    f"{_gbp((high.value - low.value) * hours)} "
-                    f"across {hours:g} hours above the contracted rate"
-                )
+            inputs = [_input("invoiced_rate", high), _input("contracted_rate", low)]
+            citations = [_citation(high), _citation(low)]
+            if hours is not None:
+                inputs.append(_input("quantity", hours, None))
+                citations.append(_citation(hours))
+            calculation = calculate("unit_rate_overcharge", inputs)
             findings.append(
                 Discrepancy(
                     category="pricing",
@@ -174,8 +198,10 @@ def review_tagged_text(tagged: str) -> list[Discrepancy]:
                         f"An hourly rate of {_gbp(high.value)} is billed against "
                         f"a stated rate of {_gbp(low.value)}."
                     ),
-                    financial_impact=impact,
-                    citations=[_citation(high), _citation(low)],
+                    financial_impact=None,
+                    citations=citations,
+                    calculation=calculation,
+                    impact_confirmed=calculation.effect == "discrepancy",
                 )
             )
 
@@ -208,6 +234,10 @@ def review_tagged_text(tagged: str) -> list[Discrepancy]:
         cap = min(caps, key=lambda hit: hit.value)
         for charge in charges:
             if charge.value > cap.value:
+                calculation = calculate(
+                    "spending_limit",
+                    [_input("expenditure", charge), _input("limit", cap)],
+                )
                 findings.append(
                     Discrepancy(
                         category="policy_violation",
@@ -216,8 +246,10 @@ def review_tagged_text(tagged: str) -> list[Discrepancy]:
                             f"Travel expenses of {_gbp(charge.value)} exceed "
                             f"the {_gbp(cap.value)} cap."
                         ),
-                        financial_impact=f"{_gbp(charge.value - cap.value)} above the travel cap",
+                        financial_impact=None,
                         citations=[_citation(charge), _citation(cap)],
+                        calculation=calculation,
+                        impact_confirmed=calculation.effect == "discrepancy",
                     )
                 )
 
@@ -226,11 +258,17 @@ def review_tagged_text(tagged: str) -> list[Discrepancy]:
     for name, number, body in pages:
         for fee in _LATE_FEE.finditer(body):
             late_fees.append(
-                _Hit(name, number, _quote(body, fee.start(), fee.end()), float(fee.group(1)))
+                _Hit(name, number, _quote(body, fee.start(), fee.end()), float(fee.group(1)), fee.group(1))
             )
         for ceiling in _LATE_CAP.finditer(body):
             late_caps.append(
-                _Hit(name, number, _quote(body, ceiling.start(), ceiling.end()), float(ceiling.group(1)))
+                _Hit(
+                    name,
+                    number,
+                    _quote(body, ceiling.start(), ceiling.end()),
+                    float(ceiling.group(1)),
+                    ceiling.group(1),
+                )
             )
     if late_fees and late_caps:
         ceiling = min(late_caps, key=lambda hit: hit.value)
@@ -244,7 +282,7 @@ def review_tagged_text(tagged: str) -> list[Discrepancy]:
                             f"A late fee of {fee.value:g}% exceeds the "
                             f"{ceiling.value:g}% maximum set by policy."
                         ),
-                        financial_impact=f"{fee.value - ceiling.value:g} percentage points above the late-fee ban",
+                        financial_impact=None,
                         citations=[_citation(fee), _citation(ceiling)],
                     )
                 )
@@ -259,16 +297,27 @@ def review_tagged_text(tagged: str) -> list[Discrepancy]:
                     number,
                     _quote(body, threshold.start(), threshold.end()),
                     _money(threshold.group(1)),
+                    threshold.group(1),
                 )
             )
         for total in _TOTAL.finditer(body):
             totals.append(
-                _Hit(name, number, _quote(body, total.start(), total.end()), _money(total.group(1)))
+                _Hit(
+                    name,
+                    number,
+                    _quote(body, total.start(), total.end()),
+                    _money(total.group(1)),
+                    total.group(1),
+                )
             )
     if thresholds and totals:
         threshold = min(thresholds, key=lambda hit: hit.value)
         for total in totals:
             if total.value > threshold.value:
+                calculation = calculate(
+                    "spending_limit",
+                    [_input("expenditure", total), _input("limit", threshold)],
+                )
                 findings.append(
                     Discrepancy(
                         category="policy_violation",
@@ -277,11 +326,10 @@ def review_tagged_text(tagged: str) -> list[Discrepancy]:
                             f"The invoice total of {_gbp(total.value)} exceeds "
                             f"{_gbp(threshold.value)} and requires CFO approval."
                         ),
-                        financial_impact=(
-                            f"{_gbp(total.value - threshold.value)} above the "
-                            "single-invoice approval threshold"
-                        ),
+                        financial_impact=None,
                         citations=[_citation(total), _citation(threshold)],
+                        calculation=calculation,
+                        impact_confirmed=calculation.effect == "discrepancy",
                     )
                 )
 

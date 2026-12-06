@@ -280,7 +280,12 @@
       } else {
         const scoreNote = document.createElement("p");
         scoreNote.className = "mt-4 rounded-xl border border-line bg-ink/40 px-4 py-3 text-sm text-mute";
-        scoreNote.textContent = "This score counts only findings that passed a validation rule. It is not a guarantee that the audit is complete or correct.";
+        const money = audit.financial_total_status === "review"
+          ? ` Confirmed total withheld. ${audit.financial_total_reason || "The losses may overlap."}`
+          : audit.confirmed_financial_total
+            ? ` Confirmed financial loss £${audit.confirmed_financial_total}. A calculated VAT amount or a zero difference is not included. The same loss is counted once.`
+            : "";
+        scoreNote.textContent = `This score counts only findings that passed a validation rule. It is not a guarantee that the audit is complete or correct.${money}`;
         resultBody.append(scoreNote);
       }
 
@@ -373,10 +378,25 @@
         if (item.financial_impact) {
           const impact = document.createElement("p");
           impact.className = "mt-2 text-sm text-copper";
-          impact.textContent = item.impact_confirmed
-            ? `Financial impact: ${item.financial_impact}`
-            : `Reported figure, not a confirmed calculation: ${item.financial_impact}`;
+          impact.textContent = `Reported figure, not a confirmed calculation: ${item.financial_impact}`;
           card.append(impact);
+        }
+        if (!legacy && item.calculation) {
+          const calc = item.calculation;
+          const calculated = document.createElement("p");
+          calculated.className = "mt-2 text-sm text-mist";
+          if (calc.effect === "information" && calc.amount != null) {
+            calculated.textContent = `Calculated VAT: £${calc.amount}. This is not a confirmed overcharge or loss. Formula: ${calc.formula}.`;
+          } else if (calc.effect === "no_difference") {
+            calculated.textContent = `Calculated difference: £${calc.amount}. This is not a confirmed financial violation.`;
+          } else if (item.impact_confirmed && calc.amount != null) {
+            calculated.textContent = `Confirmed discrepancy: £${calc.amount}. Formula: ${calc.formula}.`;
+          } else if (calc.unit_amount) {
+            calculated.textContent = `Unit difference £${calc.unit_amount}. Total financial impact needs review. ${calc.review_reason || ""}`.trim();
+          } else {
+            calculated.textContent = `Financial impact needs review. ${calc.review_reason || "The amount was not confirmed."}`;
+          }
+          card.append(calculated);
         }
 
         item.citations.forEach((citation) => {

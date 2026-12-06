@@ -21,7 +21,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.database import get_metrics, init_db, list_audits, save_audit
-from app.graph import citation_is_supported, load_project_env, run_audit_pipeline
+from app.graph import load_project_env, quote_found_on_page, run_audit_pipeline
+from app.money import summarise_financial_total
 from app.logging_config import configure_logging
 from app.parser import extract_pages_from_pdf
 from app.policy_index import (
@@ -95,7 +96,7 @@ def _verification_rate(pages: list[dict[str, Any]], discrepancies: list[Discrepa
     for discrepancy in discrepancies:
         for citation in discrepancy.citations:
             total += 1
-            if citation_is_supported(citation, pages):
+            if quote_found_on_page(citation, pages):
                 matched += 1
     if total == 0:
         return 1.0
@@ -229,6 +230,17 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
                 if getattr(item, "finding_state", None) == "unverified"
             ),
             scoring_label="confirmed",
+            confirmed_financial_total=(
+                money_total := summarise_financial_total(
+                    [
+                        item.calculation
+                        for item in discrepancies
+                        if getattr(item, "calculation", None) is not None
+                    ]
+                )
+            )[0],
+            financial_total_status=money_total[1],  # type: ignore[index]
+            financial_total_reason=money_total[2],
             discrepancies=discrepancies,
             latency_ms=max(0, latency_ms),
             citation_verification_rate=_verification_rate(pages, discrepancies),

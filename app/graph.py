@@ -26,6 +26,7 @@ from langgraph.graph.state import CompiledStateGraph
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.claims import assess_claim
+from app.money import calculation_for_finding
 from app.schemas import Citation, Discrepancy
 
 # Groq retired llama-3.3-70b-versatile. GPT-OSS 120B is the primary audit model
@@ -312,14 +313,13 @@ def _meaningful_quote(quote: str) -> bool:
     return any(character.isdigit() for character in quote)
 
 
-def citation_is_supported(citation: Citation, pages: list[dict[str, Any]]) -> bool:
-    """True when this quote exists on the named document and page.
+_HOURS_LINE = re.compile(r"hours worked:\s*[\d,]+(?:\.\d+)?", re.IGNORECASE)
 
-    This answers only whether the evidence exists. It does not decide whether
-    the quote supports the finding.
-    """
+
+def quote_found_on_page(citation: Citation, pages: list[dict[str, Any]]) -> bool:
+    """True when the quote is on the named page. Length is not considered."""
     needle = normalise_text(citation.quote)
-    if not _meaningful_quote(needle):
+    if not needle:
         return False
     for page in pages:
         if str(page.get("document_name", "")) != citation.document_name:
@@ -333,6 +333,28 @@ def citation_is_supported(citation: Citation, pages: list[dict[str, Any]]) -> bo
         if needle in normalise_text(str(page.get("text", ""))):
             return True
     return False
+
+
+def citation_is_supported(citation: Citation, pages: list[dict[str, Any]]) -> bool:
+    """True when this quote exists on the named page and is long enough to use.
+
+    This answers only whether the evidence exists. It does not decide whether
+    the quote supports the finding. A short quantity line can still be found
+    with ``quote_found_on_page``.
+    """
+    needle = normalise_text(citation.quote)
+    if not _meaningful_quote(needle):
+        return False
+    return quote_found_on_page(citation, pages)
+
+
+def _citation_can_support_claim(citation: Citation, pages: list[dict[str, Any]]) -> bool:
+    """A claim citation must be on the page, and long enough unless it is hours."""
+    if not quote_found_on_page(citation, pages):
+        return False
+    if _HOURS_LINE.search(citation.quote):
+        return True
+    return citation_is_supported(citation, pages)
 
 
 def calculate_risk_score(discrepancies: list[Discrepancy]) -> int:
@@ -490,11 +512,13 @@ def verify_discrepancies(
             continue
         citations = [
             citation.model_copy(
-                update={"quote_on_page": citation_is_supported(citation, pages)}
+                update={"quote_on_page": quote_found_on_page(citation, pages)}
             )
             for citation in discrepancy.citations
         ]
-        quotes_exist = all(citation.quote_on_page for citation in citations)
+        quotes_exist = all(
+            _citation_can_support_claim(citation, pages) for citation in discrepancy.citations
+        )
         assessment = assess_claim(discrepancy)
         validated = quotes_exist and assessment.validated
         if not quotes_exist:
@@ -504,14 +528,40 @@ def verify_discrepancies(
         else:
             reason = assessment.review_reason
         state = "verified" if validated else "unverified"
+        calculation = calculation_for_finding(discrepancy) if validated else None
+        impact_confirmed = False
+        if calculation is not None and calculation.status == "confirmed":
+            evidence_ok = all(
+                quote_found_on_page(
+                    Citation(
+                        document_name=item.document_name,
+                        page_number=item.page_number,
+                        quote=item.quote,
+                    ),
+                    pages,
+                )
+                for item in calculation.inputs
+            )
+            if evidence_ok and calculation.effect == "discrepancy":
+                impact_confirmed = True
+            else:
+                calculation = calculation.model_copy(
+                    update={
+                        "status": "review",
+                        "amount": None,
+                        "currency": None,
+                        "review_reason": "An input quote was not found on the named page.",
+                    }
+                )
         verified.append(
             discrepancy.model_copy(
                 update={
                     "citations": citations,
                     "finding_state": state,
                     "verified": state == "verified",
-                    "impact_confirmed": False,
+                    "impact_confirmed": impact_confirmed,
                     "review_reason": reason,
+                    "calculation": calculation,
                 }
             )
         )
@@ -755,7 +805,7 @@ def verifier_node(state: AuditState) -> dict[str, Any]:
     for item in verified:
         for citation in item.citations:
             total += 1
-            if citation_is_supported(citation, state.get("pages", [])):
+            if quote_found_on_page(citation, state.get("pages", [])):
                 matched += 1
     dropped = len(raw) - len(verified)
     message = (

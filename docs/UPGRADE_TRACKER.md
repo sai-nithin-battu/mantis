@@ -2,7 +2,7 @@
 
 Status values: **Planned**, **In Progress**, **Implemented**, **Tested**, **Blocked**.
 
-`main` stays at the v1.0.0 commit. v2.0 work is on `develop/v2.0`. Phase A is committed locally and has not been pushed. Phase B is implemented and tested, and is waiting for commit approval. The £0 policy in `docs/ZERO_COST_POLICY.md` still applies. Nothing has been pushed.
+`main` stays at the v1.0.0 commit. v2.0 work is on `develop/v2.0`. Phase A is local commit `5b98aae`. Phase B is local commit `44941e5`. Phase C is the commit `feat: calculate monetary impact with Decimal`. The £0 policy in `docs/ZERO_COST_POLICY.md` still applies. Nothing has been pushed.
 
 ## Repository baseline
 
@@ -11,7 +11,7 @@ Status values: **Planned**, **In Progress**, **Implemented**, **Tested**, **Bloc
 | Official v1.0.0 commit | `d22cd4cc3071baac235c48611629ee747faa997a` |
 | Annotated tag | `v1.0.0` points at that commit. The tag is local only. |
 | `main` | Unchanged at that same commit |
-| `develop/v2.0` | Created from that commit. Phase A is local commit `5b98aae`. Phase B is uncommitted. |
+| `develop/v2.0` | Phase A is `5b98aae`. Phase B is `44941e5`. Phase C uses `feat: calculate monetary impact with Decimal`. |
 | GitHub | Not updated by this step. `sai-nithin-battu/mantis` `main` was already at this commit when the tag was created locally. |
 
 Hybrid retrieval, the prompt-injection scanner, the benchmark files, and the AWS Terraform files are already inside v1.0.0. They are baseline capabilities to assess. They are not v2.0 work and they are not re-implemented from scratch.
@@ -67,10 +67,10 @@ These already exist on the tagged commit. The next step is assessment, not a fre
 | Upgrade policy, tracker, and changelog | Implemented | This documentation commit. No application code. |
 | Readiness assessment | Implemented | `docs/PRODUCTION_READINESS.md`, `docs/SKILL_GAP_ANALYSIS.md`, `docs/TECHNOLOGY_DECISIONS.md`. No application code. |
 | Per-audit retrieval filter | Implemented | Local commit `5b98aae`, message `fix: isolate policy retrieval by audit id`. Not pushed. Not user or tenant isolation. Mocked Pinecone only. |
-| Confirmed risk score and finding states | Implemented | Phase B in this commit. The desk label is "Rule-checked risk". Only a validated finding changes it. `review_confirmed` is reserved and scores 0. v1 rows are not rescored. Not pushed. |
+| Confirmed risk score and finding states | Implemented | Local commit `44941e5`. The desk label is "Rule-checked risk". Only a validated finding changes it. `review_confirmed` is reserved and scores 0. v1 rows are not rescored. Not pushed. |
 | Claim-bearing citations and eval layers | Implemented | Phase B. Existence, relevance, a closed validation rule, and unconfirmed observations are separate. The mock table is not a live model score. `BENCHMARKS.md` is not rewritten. |
 | Shared secret for network mode | Designed | ADR 3. Local mode stays open on loopback. Not enterprise access control. |
-| Decimal financial calculator | Designed | ADR 4. Not started. `impact_confirmed` stays false. Model text cannot become the confirmed amount. |
+| Decimal financial calculator | Implemented | Phase C. `Decimal`, `ROUND_HALF_UP`, GBP only. A VAT figure and a zero difference are not losses. Overlapping rules withhold the total. Not pushed. |
 | Audit id on JSON logs | Designed | ADR 6. |
 | Deferred experiments | Planned | PostgreSQL, local vectors, MCP, broader eval packs, OpenTelemetry, Docker build, Azure files. Isolated, £0, not core imports. See the decisions file. |
 | Docling, reranker, LiteLLM, Ollama, n8n, Presidio, Langfuse, Redis | Planned | Not in the core. An experiment needs a fixture the six ADRs cannot handle. |
