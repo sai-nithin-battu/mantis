@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -28,7 +29,7 @@ def get_engine(url: str | None = None) -> Engine:
     cached = _engines.get(target)
     if cached is not None:
         return cached
-    connect_args = {"check_same_thread": False} if target.startswith("sqlite") else {}
+    connect_args = {"check_same_thread": False, "timeout": 5} if target.startswith("sqlite") else {}
     engine = create_engine(target, future=True, connect_args=connect_args)
     if target.startswith("sqlite"):
 
@@ -66,6 +67,7 @@ def session_scope(url: str | None = None) -> Iterator[Session]:
 
 
 _ready: set[str] = set()
+_schema_lock = threading.Lock()
 
 
 def ensure_schema(url: str | None = None) -> None:
@@ -73,6 +75,9 @@ def ensure_schema(url: str | None = None) -> None:
     target = url or database_url()
     if target in _ready:
         return
+    with _schema_lock:
+        if target in _ready:
+            return
     from pathlib import Path
 
     from alembic import command

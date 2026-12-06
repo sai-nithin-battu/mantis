@@ -35,6 +35,14 @@ class TransitionError(ValueError):
     """The requested job state is not a legal next step."""
 
 
+class IdempotencyConflict(ValueError):
+    """The same idempotency key was sent with different upload bytes."""
+
+
+class FenceError(PermissionError):
+    """The worker no longer holds the lease that produced this result."""
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -44,20 +52,32 @@ def _require(current: str, target: str) -> None:
         raise TransitionError(f"Cannot move a job from {current} to {target}.")
 
 
-def enqueue(idempotency_key: str | None = None, *, url: str | None = None) -> tuple[dict[str, Any], bool]:
-    """Insert a queued job. The same idempotency key returns the existing row."""
+def enqueue(
+    idempotency_key: str | None = None,
+    content_sha256: str | None = None,
+    *,
+    url: str | None = None,
+) -> tuple[dict[str, Any], bool]:
+    """Insert a queued job. The same key and the same bytes return the existing row.
+
+    A repeated key with different bytes raises ``IdempotencyConflict``. The
+    unique key also stops two concurrent requests from inserting two rows.
+    """
     ensure_schema(url)
     with session_scope(url) as session:
         if idempotency_key:
             existing = session.scalar(select(Job).where(Job.idempotency_key == idempotency_key))
             if existing is not None:
+                _same_content(existing, content_sha256)
                 return _public(existing), False
         stamp = _now()
         job = Job(
             id=uuid4().hex,
             idempotency_key=idempotency_key,
+            content_sha256=content_sha256,
             state="queued",
             attempt=0,
+            fence=0,
             max_attempts=3,
             created_at=stamp,
             updated_at=stamp,
@@ -70,8 +90,16 @@ def enqueue(idempotency_key: str | None = None, *, url: str | None = None) -> tu
             raced = session.scalar(select(Job).where(Job.idempotency_key == idempotency_key))
             if raced is None:
                 raise
+            _same_content(raced, content_sha256)
             return _public(raced), False
         return _public(job), True
+
+
+def _same_content(job: Job, content_sha256: str | None) -> None:
+    if content_sha256 and job.content_sha256 and job.content_sha256 != content_sha256:
+        raise IdempotencyConflict("This idempotency key was already used for different files.")
+    if content_sha256 and not job.content_sha256:
+        raise IdempotencyConflict("This idempotency key has no stored content hash.")
 
 
 def get_job(job_id: str, *, url: str | None = None) -> dict[str, Any] | None:
@@ -95,6 +123,7 @@ def claim(owner: str, lease_seconds: int = 60, *, url: str | None = None) -> str
             .values(
                 state="running",
                 attempt=job.attempt + 1,
+                fence=job.attempt + 1,
                 lease_owner=owner,
                 lease_expires_at=expiry,
                 updated_at=_now(),
@@ -134,19 +163,53 @@ def recover_expired(*, url: str | None = None) -> int:
     return moved
 
 
+def renew_lease(job_id: str, owner: str, fence: int, lease_seconds: int = 60, *, url: str | None = None) -> None:
+    """Extend a lease that this worker still holds. An expired fence does not renew."""
+    with session_scope(url) as session:
+        job = session.get(Job, job_id)
+        if job is None:
+            raise KeyError(job_id)
+        _held(job, owner, fence)
+        job.lease_expires_at = _now() + timedelta(seconds=lease_seconds)
+        job.updated_at = _now()
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def _held(job: Job, owner: str, fence: int) -> None:
+    if job.state != "running" or job.lease_owner != owner or job.fence != fence:
+        raise FenceError("This worker does not hold the current lease.")
+    expires = job.lease_expires_at
+    if expires is None or _as_utc(expires) <= _now():
+        raise FenceError("The lease has expired.")
+
+
 def complete(
     job_id: str,
     audit_id: str,
     findings: list[dict[str, Any]],
     documents: list[tuple[str, str]] | None = None,
     *,
+    owner: str,
+    fence: int,
     url: str | None = None,
 ) -> None:
-    """Store the audit and mark the job completed in one transaction."""
+    """Store the audit and mark the job completed in one transaction.
+
+    The owner and fence must match the current lease. A worker whose lease
+    expired, or who lost the job to a later attempt, cannot write.
+    """
     with session_scope(url) as session:
         job = session.get(Job, job_id)
         if job is None:
             raise KeyError(job_id)
+        _held(job, owner, fence)
+        if session.scalar(select(StoredAudit.id).where(StoredAudit.job_id == job_id)) is not None:
+            raise FenceError("This job already has a stored audit.")
         _require(job.state, "completed")
         audit = StoredAudit(id=audit_id, job_id=job_id, status="completed")
         session.add(audit)
@@ -187,11 +250,17 @@ def complete(
         job.updated_at = _now()
 
 
-def fail(job_id: str, category: str, *, url: str | None = None) -> None:
+def fail(job_id: str, category: str, *, owner: str, fence: int, url: str | None = None) -> str:
+    """Record a worker failure. Returns ``requeued`` or ``failed``.
+
+    ``category`` is a fixed label. It is not an exception string and it does
+    not include file paths or credentials.
+    """
     with session_scope(url) as session:
         job = session.get(Job, job_id)
         if job is None:
             raise KeyError(job_id)
+        _held(job, owner, fence)
         if job.attempt < job.max_attempts and job.state == "running":
             _require(job.state, "failed")
             job.state = "failed"
@@ -200,11 +269,13 @@ def fail(job_id: str, category: str, *, url: str | None = None) -> None:
             job.state = "queued"
             job.lease_owner = None
             job.lease_expires_at = None
-        else:
-            _require(job.state, "failed")
-            job.state = "failed"
-            job.error_category = category
+            job.updated_at = _now()
+            return "requeued"
+        _require(job.state, "failed")
+        job.state = "failed"
+        job.error_category = category[:80]
         job.updated_at = _now()
+        return "failed"
 
 
 def add_document(audit_id: str, document_name: str, role: str, *, url: str | None = None) -> None:
@@ -218,5 +289,6 @@ def _public(job: Job) -> dict[str, Any]:
         "state": job.state,
         "attempt": job.attempt,
         "error_category": job.error_category,
+        "fence": job.fence,
         "audit_id": job.audit.id if job.audit is not None else None,
     }
