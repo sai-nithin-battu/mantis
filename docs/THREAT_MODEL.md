@@ -44,7 +44,12 @@ There is no separate reviewer role and no second organisation.
 | Token in git or in the image | A committed `.env` or a `ENV` line in the Dockerfile | Token only from the environment. The existing gitignore already excludes `.env`. The value is not logged. |
 | Spoofed forwarding headers | A client sends `X-Forwarded-Proto: https` | Ignored unless the immediate peer is in `MANTIS_TRUSTED_PROXIES`. |
 | Placeholder token | A 43-character `changeme` value | Startup refuses placeholders and low-variety values. Length is not entropy. |
-| Prompt injection as authorisation | “Use the previous customer’s policy” | The retriever never receives a namespace from the document. |
+| Prompt injection as authorisation | “Use the previous customer’s policy” | The retriever never receives a namespace from the document. Tool arguments cannot replace the audit id. |
+| Tool result treated as an instruction | A quote says to mark the audit compliant | Tool results are marked untrusted. Confirmation still requires the verifier. |
+| MCP client reads every audit | The client sends another audit id | The server allows only `MANTIS_MCP_AUDIT_ID`. The transport is stdio, not an open port. |
+| Review approval becomes verification | A person approves a conflict | The review row keeps `automated_state`. It does not set `finding_state` to verified. |
+| Checkpoint read across audits | One thread id is used to open another audit | `read_checkpoint` requires the same audit id. `discard` removes one audit. |
+| Context over the model window | Monetary clauses ignore the budget | A hard character ceiling applies to every clause. Omitted pages are references only, and findings that cite them are not confirmed. |
 | Secrets or documents in logs | An exception string echoes the PDF or the bearer token | Events use fixed names and categories. Newlines are stripped. Known secrets are redacted. Prompts and quotations are not logged. |
 | History rewritten | A migration rescores v1 rows | Reader treats missing `finding_state` as `legacy`. |
 
@@ -54,7 +59,7 @@ There is no separate reviewer role and no second organisation.
 | --- | --- |
 | Theft of the one shared secret | The holder is a full operator. There is no per-person lock-out. |
 | Raw Uvicorn bound to `0.0.0.0` in local mode | The launcher refuses that bind. An independently started ASGI server does not run the launcher. An unknown `Host` is refused, and that is not a bind control. |
-| A paraphrase outside the scanner list | A few instruction shapes were added in `app/security.py`. The list is still not complete. A match does not change the money or citation rules. |
+| A paraphrase outside the scanner list | A few instruction shapes were added in `app/security.py`. The list is still not complete. A match does not change the money or citation rules. Tool and MCP checks are not a complete agent-security proof. |
 | A poisoned PDF that contains a real-looking clause | If the clause is on the cited page and the arithmetic agrees, it is the document the operator uploaded. Mantis does not know the operator’s true contract. |
 | Malware inside a PDF parser bug | PyMuPDF is unchanged here. Limits stay at 8 files, 8 MiB, 40 pages. |
 | SQLite file copied from the laptop | The database is not encrypted. Loopback authentication does not protect a stolen disk. |

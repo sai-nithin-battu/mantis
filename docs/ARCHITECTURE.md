@@ -292,6 +292,36 @@ The completion log and the JSON formatter gain `audit_id`. A Pinecone fallback l
 
 FastEmbed `BAAI/bge-small-en-v1.5`, the offline reviewer, the phrase scanner, the Docker file, the GitHub Actions test job, and the unapplied Terraform files. The memory index now stores clause chunks from `app/chunking.py`. The Pinecone path still uses the LlamaIndex sentence splitter and was not called.
 
+## Workflow
+
+The audit graph is a deterministic workflow with one model call inside the auditor node. The extractor, verifier, review record, and terminal nodes do not choose their own next step, and the model cannot choose it either.
+
+```mermaid
+flowchart TD
+  startNode[extractor] -->|pages have text| auditor
+  startNode -->|no text| insufficient
+  startNode -->|too many steps| terminal
+  auditor --> verifier
+  verifier -->|needs judgement| review
+  verifier -->|nothing to judge| complete
+  insufficient --> finishNode[end]
+  review --> finishNode
+  terminal --> finishNode
+  complete --> finishNode
+```
+
+`node_visits` stops a run after eight steps. The auditor tries the structured call and, on failure, one JSON parse. It does not loop. `workflow_status` records the path. Job status remains in the job tables. The graph checkpoint does not set that status.
+
+A review row stores the automated finding state beside a later decision of `pending_review`, `approved`, `rejected`, or `needs_more_evidence`. Approval does not set `finding_state` to `verified`. The shared secret does not name the reviewer, so the stored reviewer is `unattributed`.
+
+Interrupt and resume use a checkpointer and `enable_interrupt`. The desk path leaves that flag unset, so a review is recorded and the audit still returns. `langgraph-checkpoint-sqlite` is not installed. `app/checkpoints.py` keeps LangGraph's in-memory saver and copies it into a local SQLite file keyed by audit id. A reader must ask for the same audit id. The file is deleted for that audit by `discard`. It is not a second job queue.
+
+## Tools and MCP
+
+`app/tools.py` runs five tools inside a server-built `AuditScope`: retrieve candidate clauses, summarise that audit, check one quote, calculate a figure, and read the trusted job id. Arguments cannot carry an audit id. Each tool stops after eight calls. A calculation is not a confirmed finding.
+
+`python -m app.mcp_server` speaks MCP over stdio for the audit id in `MANTIS_MCP_AUDIT_ID`. It reads a fixture file. It does not open a port. The tested tools are `get_audit_summary`, `get_verified_findings`, `get_evidence_reference`, and `get_audit_job_status`.
+
 ## Retrieval
 
 ```mermaid

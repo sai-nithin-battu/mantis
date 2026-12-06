@@ -28,6 +28,18 @@ Hardware notes refer to a typical student laptop (8–16 GB RAM, no separate GPU
 | £0 | Local only. |
 | Decision | **Reject as the default.** The tested path stays the in-memory FastEmbed index. An optional adapter in `app/persistence/pgvector_store.py` documents the `vector` extension and refuses to connect. That adapter was not executed. |
 
+## MCP
+
+| | |
+| --- | --- |
+| Problem | A desk or another process needs a narrow way to read one audit. |
+| Already solved? | The HTTP API returns a full audit response. It is not a tool protocol. |
+| Benefit | Tool discovery and typed calls over stdio, limited to one audit id. |
+| Cost | The `mcp` package. A network transport would be an open listener. |
+| Hardware | The stdio process is the API process's size. No extra model. |
+| £0 | Yes. The package is the open-source SDK. |
+| Decision | **Adopt for local stdio only.** `python -m app.mcp_server` was started in tests. SSE and streamable HTTP are not used. |
+
 ## Alembic
 
 | | |

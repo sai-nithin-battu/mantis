@@ -79,5 +79,7 @@ These already exist on the tagged commit. The next step is assessment, not a fre
 | Reliability remediation | Implemented | Conflicting rates stay in review, invoices stay separate, retrieval observations omit clause text, and closed-rule denominators include misses. `dev-21` is recorded for adjudication and was not relabelled. |
 | Job store | Implemented on SQLite | `POST /api/jobs`, Alembic `0001_initial` and `0002_job_fence`, lease, fence, and content hash. PostgreSQL models are present and were not executed against a server. |
 | Retrieval strategies | Implemented locally | Dense is the default after `docs/evaluations/retrieval-dev-0.md`. Lexical and hybrid are selectable. The overlap rerank was measured and not selected. pgvector is described and untested. Docling was not added. |
+| Audit workflow | Implemented | Conditional routes, a hard context ceiling, lease renewal, and review records. The graph is a workflow with one model call, not a set of autonomous agents. |
+| MCP | Tested locally | Stdio server in `app/mcp_server.py` for one authorised audit. No network listener. |
 | Deferred experiments | Planned | PostgreSQL, local vectors, MCP, broader eval packs, OpenTelemetry, Docker build, Azure files. Isolated, £0, not core imports. See the decisions file. |
 | Docling, reranker, LiteLLM, Ollama, n8n, Presidio, Langfuse, Redis | Planned | Not in the core. An experiment needs a fixture the six ADRs cannot handle. |
