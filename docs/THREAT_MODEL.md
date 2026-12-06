@@ -72,6 +72,11 @@ There is no separate reviewer role and no second organisation.
 | PDFs kept after the job | The directory remains as an archive | The worker deletes the directory at a terminal state. There is no long-term document archive. Rows remain. |
 | pgvector treated as tested | An adapter module exists | `connect` raises. No pgvector query was executed. |
 | PostgreSQL assumed from the models | The models can speak PostgreSQL. This environment did not run a PostgreSQL server, so that engine is unverified. |
+| Modified checkpoint executes code | A pickle file is replaced before the process restarts | Legacy pickle files are not loaded and are not deleted. Schema version 1 is JSON plus a SHA-256. A mismatch stays unloaded. |
+| Omitted evidence confirms a loss | A contradictory page never reached the verifier | A financial finding stays confirmed only when the verifier still has every omitted page and those pages do not state a different sterling amount. |
+| MCP lists every audit | A client browses the job database | The server accepts one configured audit id. Repository mode returns that row's summary, verified findings, and page references. |
+| Telemetry leaves the machine | An exporter ships prompts to a collector | The tracer uses memory. OTLP is not configured. Span attributes are ids and stage names. |
+| Application caps treated as a spend cap | The process stops calling Groq, and the account is still billed for an earlier call | Process limits are not a provider budget. The Groq project still needs its own cap. |
 
 ## Shared secret, user accounts, and RBAC
 

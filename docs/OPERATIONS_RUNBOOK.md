@@ -119,6 +119,130 @@ Search stderr for that `audit_id`, then for the same `request_id`. The response 
 - Recovery: split the document. Do not disable the cap on a shared deployment.
 - Escalate when: the bundled sample pack starts returning 413.
 
+## Model and checkpoint incidents
+
+These notes are the response procedure. They are not a paging system. No alert is configured in this repository, and no production service level was measured.
+
+### Provider outage
+
+- Detection: `provider_failure` with `error_category` `provider`, and `GET /health/operations` showing `circuit_open` false while calls fail as `unavailable`.
+- Investigation: confirm `execution_mode` on the audit state. An `offline` mode with `degraded` false means live inference was never switched on.
+- Containment: leave `MANTIS_LIVE_INFERENCE` unset. Do not point the provider at another vendor.
+- Recovery: the rules reviewer continues. A degraded audit says so in the status log.
+- Verification: a sample audit finishes with `execution_mode` `offline` and the same citation checks.
+- Prevention: keep the default offline. Treat a hosted outage as a reason to stay offline.
+
+### Invalid model responses
+
+- Detection: status text `JSON fallback could not be parsed`, or a mock class `invalid_response`.
+- Investigation: the failure class is not retried. The finding list is empty and `workflow_status` can be `model_failed`.
+- Containment: do not accept the raw text as a finding.
+- Recovery: the verifier still runs on the empty list. No amount is confirmed from the bad payload.
+- Verification: the audit response has no new verified finding from that call.
+- Prevention: schema validation stays in `parse_discrepancy_payload`.
+
+### Quota exhaustion
+
+- Detection: failure class `quota`. The circuit opens. `circuit_reason` is `quota` on `/health/operations`.
+- Investigation: this is the provider account, not `MANTIS_MAX_MODEL_CALLS`.
+- Containment: hosted calls stop. There is no fallback to a different paid model.
+- Recovery: later calls use the rules reviewer and set `degraded`.
+- Verification: `_build_groq` is not called while the circuit is open. The test `test_quota_stops_hosted_inference_without_a_paid_model` covers that with a mock.
+- Prevention: a Groq project spend cap and a key that cannot use other models. The process caps do not guarantee the provider will not bill the account.
+
+### Retrieval failure
+
+- Detection: `retrieval_status` `unavailable` on the audit, and the review route.
+- Investigation: the log event is `retrieval_completed` with a failure outcome, or the status is `unavailable` with no clause text in the log.
+- Containment: the auditor continues with no clauses. The verifier still has the uploaded pages.
+- Recovery: fix the index for that audit id. Do not read another audit's index.
+- Verification: a second run of the same upload retrieves only that audit's clauses.
+- Prevention: the scope filter stays in front of ranking.
+
+### Database failure
+
+- Detection: the job route returns 500, or `enqueue` raises. SQLite lock errors show as `persistence`.
+- Investigation: `MANTIS_DATABASE_URL` and whether two processes share one SQLite file.
+- Containment: stop the second writer. Do not switch the URL to a hosted database to get past the error.
+- Recovery: retry the job after the file is writable. A completed job is not written twice.
+- Verification: `GET /api/jobs/{id}` shows one state, and a second complete raises a fence error.
+- Prevention: one API process. PostgreSQL was not executed.
+
+### Job backlog
+
+- Detection: `queue_depth` on the process snapshot after `set_gauge` is used, or several `queued` rows in `audit_job`. A missing gauge is null, not a measured zero.
+- Investigation: count rows in `queued`. The worker is manual `run_once`, so a backlog means the worker was not called.
+- Containment: do not start extra workers against one SQLite file.
+- Recovery: call `run_once` until `claim` returns no job.
+- Verification: queued count returns to the number of jobs you intentionally left.
+- Prevention: the desk's synchronous route does not use this queue.
+
+### Expired leases
+
+- Detection: `lease_lost` and process counter `lease_losses`. The job returns to `queued` from `recover_expired`.
+- Investigation: the owner and fence on the row, and whether the heartbeat thread is alive.
+- Containment: the expired worker's `complete` raises `FenceError` and does not delete the new owner's files.
+- Recovery: the next `claim` runs the job again. That is at-least-once.
+- Verification: one stored calculation for the job.
+- Prevention: the heartbeat interval stays below the lease.
+
+### Worker crash
+
+- Detection: the process exits during `run_once`. The job stays `running` until the lease time passes.
+- Investigation: no `audit_completed` for that job id. Uploads remain until a terminal state.
+- Containment: do not mark the job completed by hand.
+- Recovery: after the lease expires, `recover_expired` queues it. A new `run_once` finishes it.
+- Verification: the PDF directory is removed only after completion or the last failure.
+- Prevention: `LeaseHeartbeat.close` joins the thread when `run_once` returns.
+
+### Increased latency
+
+- Detection: `duration_summary` for `job`, `retrieval`, `model`, or `verification`. No samples means `median_ms` is null.
+- Investigation: a sample under 20 is labelled too small. Do not treat it as a service level.
+- Containment: leave live inference off if the model stage is the slow one.
+- Recovery: compare a later sample of at least 20 with the earlier sample. This repository has no measured production target.
+- Verification: the stage span or the log `duration_ms` matches the slow stage.
+- Prevention: context ceilings and the retrieval top-k stay bounded.
+
+### Unexpected financial results
+
+- Detection: a confirmed amount the source pages do not support, or a total withheld because two rules overlap.
+- Investigation: `finding_state`, `impact_confirmed`, and the calculation `effect`. The model note `financial_impact` is not the confirmed amount.
+- Containment: an unverified finding does not change rule-checked risk.
+- Recovery: correct the documents and run the audit again. Do not edit a stored amount in SQLite to force a figure.
+- Verification: the calculator tests, including the penny gate, still pass.
+- Prevention: confirmation requires the deterministic calculator and the citation check.
+
+### Suspected prompt injection
+
+- Detection: `Security:` on the status log, from `app/security.py`.
+- Investigation: the phrase list is not complete. A miss is not proof the document is safe.
+- Containment: page text stays in the untrusted wrapper. It does not select `MANTIS_PROVIDER` or a prompt id.
+- Recovery: the verifier still checks quotes against the pages. An instruction in the PDF does not confirm a finding.
+- Verification: the injection gate still flags the six coded phrases.
+- Prevention: prompt changes go through `app/prompts.py` and the regression tests.
+
+### Checkpoint corruption
+
+- Detection: `AuditCheckpointer.load_error` is set and `persistent` is false.
+- Investigation: a file that starts with the SQLite header or a pickle opcode is a legacy file. A JSON file with a bad `sha256` was modified.
+- Containment: the process does not load it and does not delete it.
+- Recovery: resume in the same process still uses memory. A restart needs a new schema version 1 file, or the audit is run again.
+- Verification: `test_legacy_pickle_checkpoint_is_rejected_and_kept` and `test_modified_checkpoint_checksum_is_rejected`.
+- Prevention: mode `0o600` on the JSON file. Do not re-enable pickle.
+
+## Proposed alerts
+
+These conditions are a policy for a future collector. None of them is configured, and none of them was fired by an external monitor during this work. The tests assert the counters and the failure classes directly.
+
+| Proposed condition | Signal already in the process | Not a measured service level |
+| --- | --- | --- |
+| Hosted calls after quota | `circuit_open` true and `circuit_reason` `quota` | No paging rule is deployed |
+| Authentication failures | `auth_failures` increasing while live inference is on | No threshold was measured in production |
+| Lease loss | `lease_losses` greater than zero during a quiet period | At-least-once is expected after a crash |
+| Exporter failure | `exporter_failures` greater than zero | The exporter is memory, so this is a bug, not a collector outage |
+| Review backlog | `review_pending` growing and no reviewer workflow | The desk does not assign a person |
+
 ## What the metrics mean
 
 `/api/metrics` has two sources.

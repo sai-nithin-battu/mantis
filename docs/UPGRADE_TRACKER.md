@@ -71,7 +71,7 @@ These already exist on the tagged commit. The next step is assessment, not a fre
 | Claim-bearing citations and eval layers | Implemented | Phase B. Existence, relevance, a closed validation rule, and unconfirmed observations are separate. The mock table is not a live model score. `BENCHMARKS.md` is not rewritten. |
 | Shared secret for network mode | Implemented | Phase D. Bearer token from `secrets.token_urlsafe(32)`, fail closed, launcher refuses a public local bind. Not enterprise access control. See `docs/ENDPOINT_SECURITY.md`. |
 | Decimal financial calculator | Implemented | Phase C. `Decimal`, `ROUND_HALF_UP`, GBP only. A VAT figure and a zero difference are not losses. Overlapping rules withhold the total. Not pushed. |
-| Audit id on JSON logs | Implemented | Local commit `9a2c791`. JSON to stderr, server request id separate from a client correlation id, stage durations, v2 nearest-rank percentiles, provider usage when reported. No Langfuse or OpenTelemetry. See `docs/OPERATIONS_RUNBOOK.md`. |
+| Audit id on JSON logs | Implemented | Local commit `9a2c791`. JSON to stderr, server request id separate from a client correlation id, stage durations, v2 nearest-rank percentiles, provider usage when reported. OpenTelemetry was added later as an in-memory tracer. Langfuse is not deployed. See `docs/OPERATIONS_RUNBOOK.md`. |
 | v2 evaluation design | Designed | Documentation commit. Legitimate acceptance and false acceptance are both defined. Historical `BENCHMARKS.md` is unchanged. See `docs/EVALUATION_ARCHITECTURE.md`. |
 | v2 synthetic dataset `v2-eval-0` | Draft | Commit `7d8f208`. 24 development and 24 held-out cases. 48 cases and 20 findings. Labels are `pending_human_review`. The held-out split is paired synthetic data, not an external benchmark. |
 | v2 custom scorer | Implemented | Commit `a9c315f`. Count-based F1, two false-acceptance denominators, and maximum-cardinality matching. Held-out was not run. The commit does not sign the labels. |
@@ -80,6 +80,9 @@ These already exist on the tagged commit. The next step is assessment, not a fre
 | Job store | Implemented on SQLite | `POST /api/jobs`, Alembic `0001_initial` and `0002_job_fence`, lease, fence, and content hash. PostgreSQL models are present and were not executed against a server. |
 | Retrieval strategies | Implemented locally | Dense is the default after `docs/evaluations/retrieval-dev-0.md`. Lexical and hybrid are selectable. The overlap rerank was measured and not selected. pgvector is described and untested. Docling was not added. |
 | Audit workflow | Implemented | Conditional routes, a hard context ceiling, lease renewal, and review records. The graph is a workflow with one model call, not a set of autonomous agents. |
-| MCP | Tested locally | Stdio server in `app/mcp_server.py` for one authorised audit. No network listener. |
-| Deferred experiments | Planned | PostgreSQL, local vectors, MCP, broader eval packs, OpenTelemetry, Docker build, Azure files. Isolated, £0, not core imports. See the decisions file. |
-| Docling, reranker, LiteLLM, Ollama, n8n, Presidio, Langfuse, Redis | Planned | Not in the core. An experiment needs a fixture the six ADRs cannot handle. |
+| MCP | Tested locally | Stdio server in `app/mcp_server.py` for one authorised audit. Fixture mode and repository mode are separate. No network listener. |
+| Model gateway | Implemented, hosted calls off | `app/gateway.py`. Default offline. Live Groq needs `MANTIS_LIVE_INFERENCE=1` and an allowlisted model. Mock failures cover routing. Ollama was not called. LiteLLM was not added. |
+| Traces and process metrics | Tested in memory | `app/telemetry.py` uses an in-memory exporter. No OTLP. Counters and duration samples are in `app/observe.py`. Samples under 20 are labelled too small. |
+| Prompt versions | Implemented | `app/prompts.py` records id, version, and checksum. Document text is not stored. |
+| Deferred experiments | Planned | PostgreSQL, pgvector execution, Docker build, a local Langfuse server, and Azure files. Isolated, £0. See the decisions file. |
+| Docling, reranker, LiteLLM, Ollama inference, n8n, Presidio, hosted Langfuse, Redis | Not adopted | LiteLLM did not simplify the four-provider switch. Ollama is not installed here. n8n is out of this milestone. Langfuse is documented and was not started. |

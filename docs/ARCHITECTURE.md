@@ -286,7 +286,7 @@ Writing down what a number was allowed to mean.
 
 ## Logging
 
-The completion log and the JSON formatter gain `audit_id`. A Pinecone fallback logs that it used the private memory index. No new tracing product is required for that.
+The completion log and the JSON formatter include `audit_id`. A Pinecone fallback logs that it used the private memory index. Traces stay in this process. See the model gateway section.
 
 ## What stays
 
@@ -314,13 +314,25 @@ flowchart TD
 
 A review row stores the automated finding state beside a later decision of `pending_review`, `approved`, `rejected`, or `needs_more_evidence`. Approval does not set `finding_state` to `verified`. The shared secret does not name the reviewer, so the stored reviewer is `unattributed`.
 
-Interrupt and resume use a checkpointer and `enable_interrupt`. The desk path leaves that flag unset, so a review is recorded and the audit still returns. `langgraph-checkpoint-sqlite` is not installed. `app/checkpoints.py` keeps LangGraph's in-memory saver and copies it into a local SQLite file keyed by audit id. A reader must ask for the same audit id. The file is deleted for that audit by `discard`. It is not a second job queue.
+Interrupt and resume use a checkpointer and `enable_interrupt`. The desk path leaves that flag unset, so a review is recorded and the audit still returns. `langgraph-checkpoint-sqlite` is not installed. The supported saver is LangGraph's in-memory saver. `app/checkpoints.py` can also write schema version 1 JSON with a SHA-256 and mode `0o600`. A legacy pickle file is refused and left on disk. A checksum mismatch is refused. Resume inside one process uses memory. A new process recovers only a file this schema wrote. `discard` removes one audit from that file. It is not a second job queue.
+
+When the context pack is incomplete, a confirmed financial finding stays confirmed only if every omitted page is still in the uploaded pages and none of those pages states a different sterling amount. A page the verifier cannot read, or a different amount on a page the model did not see, sends the finding to review.
+
+## Model gateway
+
+`app/gateway.py` selects the reviewer. The default is the offline rules reviewer in `app/offline.py`. Hosted Groq runs only when `MANTIS_LIVE_INFERENCE=1`, `MANTIS_PROVIDER=groq`, the model is `openai/gpt-oss-120b` or `openai/gpt-oss-20b`, and `GROQ_API_KEY` is set. Unknown providers are rejected. Authentication and quota failures are not retried. Quota opens an in-process circuit and later hosted calls use the rules reviewer with `degraded` set. That output is not recorded as a successful model inference. A mock provider exists for tests. Ollama is refused unless a local server is already running, and this build does not call it. LiteLLM is not a dependency.
+
+`app/prompts.py` versions the auditor instruction. The record is an id, a version, a SHA-256, the model name, and the evaluation label. Page text is not stored in that record and cannot select the provider.
+
+`app/tokens.py` records characters, a character estimate, a local `cl100k_base` count when tiktoken is already installed, and provider-reported counts when a response includes them. The estimate is not the provider's context limit.
+
+`app/telemetry.py` writes spans to an in-memory exporter. It does not read an OTLP endpoint. `app/observe.py` keeps process counters. A duration with no samples has a null median. Queue depth is null until a gauge is set. Audit ids stay on spans and logs, not on metric labels.
 
 ## Tools and MCP
 
 `app/tools.py` runs five tools inside a server-built `AuditScope`: retrieve candidate clauses, summarise that audit, check one quote, calculate a figure, and read the trusted job id. Arguments cannot carry an audit id. Each tool stops after eight calls. A calculation is not a confirmed finding.
 
-`python -m app.mcp_server` speaks MCP over stdio for the audit id in `MANTIS_MCP_AUDIT_ID`. It reads a fixture file. It does not open a port. The tested tools are `get_audit_summary`, `get_verified_findings`, `get_evidence_reference`, and `get_audit_job_status`.
+`python -m app.mcp_server` speaks MCP over stdio for the audit id in `MANTIS_MCP_AUDIT_ID`. `MANTIS_MCP_SOURCE=fixture` reads a fixture file. `MANTIS_MCP_SOURCE=repository` reads one stored audit from the job database. There is no tool that lists other audits, and the repository mode does not return PDF bytes or a stored quote. It does not open a port. The tested tools are `get_audit_summary`, `get_verified_findings`, `get_evidence_reference`, and `get_audit_job_status`. The response field `source` says which mode answered.
 
 ## Retrieval
 

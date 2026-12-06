@@ -207,3 +207,54 @@ Hardware notes refer to a typical student laptop (8–16 GB RAM, no separate GPU
 | `benchmarks/run_eval.py` | **Improve existing.** State what `--mock` measures. Keep the historical numbers untouched. |
 | `app/logging_config.py` | **Improve existing.** Add `audit_id`. |
 | `Dockerfile` and Terraform | **Improve existing** as documents. Do not apply them. |
+| `app/gateway.py` | **Add a small switch.** Groq, the rules reviewer, a mock, and a refused Ollama path. Do not add a proxy. |
+| `app/checkpoints.py` | **Replace pickle.** JSON schema version 1. Leave old files on disk. |
+| `app/telemetry.py` | **Add the SDK with an in-memory exporter.** Do not set an OTLP endpoint. |
+
+## LiteLLM
+
+| | |
+| --- | --- |
+| Problem | The desk may call more than one model vendor. |
+| Already solved? | `app/gateway.py` selects offline, Groq, or mock, and classifies failures. |
+| Benefit | One client for many vendors. |
+| Cost | A dependency with telemetry and a proxy mode this desk would have to disable. |
+| Hardware | The library plus whatever model client it imports. |
+| £0 | The library is free. A hosted proxy is not. |
+| Decision | **Reject.** Four providers do not need it. Groq stays on `langchain-groq` when live inference is deliberately enabled. |
+
+## OpenTelemetry
+
+| | |
+| --- | --- |
+| Problem | Stage timings existed only as log fields. A worker thread could not show its parent request. |
+| Already solved? | JSON logs already name the stage. They are not a span tree. |
+| Benefit | Parent and child spans for a job, a retrieval, and a model call, kept in this process. |
+| Cost | `opentelemetry-api` and `opentelemetry-sdk`. |
+| Hardware | Negligible beside FastEmbed. |
+| £0 | Yes, while the exporter is memory. |
+| Decision | **Adopt for local spans.** `InMemorySpanExporter` is the exporter. `OTEL_EXPORTER_OTLP_ENDPOINT` is ignored. No collector was started. |
+
+## Langfuse
+
+| | |
+| --- | --- |
+| Problem | Prompt versions, scores, and token use are easier to browse in a trace UI. |
+| Already solved? | Prompt id, version, and checksum are in `app/prompts.py`. Scores stay in the evaluation reports. Tokens stay in `app/observe.py`. |
+| Benefit | A local UI for traces and scores. |
+| Cost | A server, a database, and a place that would hold audit text if it were pointed at the desk. |
+| Hardware | Docker was not installed in this environment, so the server was not started. |
+| £0 | A local compose file would be £0. A Langfuse Cloud account would not. |
+| Decision | **Defer.** No account was created. No audit was sent. A local configuration, if Docker is installed later, is Langfuse and Postgres on loopback only, with `LANGFUSE_HOST=http://127.0.0.1:3001` and no public port. That configuration was not executed. The in-memory span exporter is what the tests run. |
+
+## Ollama
+
+| | |
+| --- | --- |
+| Problem | A local model would avoid a hosted call. |
+| Already solved? | The rules reviewer already runs with no model. |
+| Benefit | Real local generation. |
+| Cost | A model download, which this milestone forbids, and a running server. |
+| Hardware | `ollama` is not installed here. |
+| £0 | Yes, if a model is already on disk. |
+| Decision | **Optional and untested.** `MANTIS_PROVIDER=ollama` checks `127.0.0.1:11434` and then refuses to call. No model was downloaded and no generation was claimed. |
