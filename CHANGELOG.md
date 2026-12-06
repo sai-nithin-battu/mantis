@@ -12,6 +12,7 @@ Changes on `develop/v2.0` after the v1.0.0 tag. No application behaviour has cha
 - Added `docs/ZERO_COST_POLICY.md`.
 - Added `docs/UPGRADE_TRACKER.md`.
 - Recorded hybrid retrieval, security scanning, benchmarks, and Terraform as v1.0.0 baseline capabilities to assess, not as new v2.0 work.
+- Added the readiness assessment: `docs/PRODUCTION_READINESS.md`, `docs/SKILL_GAP_ANALYSIS.md`, and `docs/TECHNOLOGY_DECISIONS.md`.
 
 ## v1.0.0 — 28 November 2026
 

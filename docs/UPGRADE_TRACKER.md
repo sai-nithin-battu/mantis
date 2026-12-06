@@ -47,16 +47,16 @@ The same historical report gives this local scale run (concurrency 8, 15 ms stan
 
 These already exist on the tagged commit. The next step is assessment, not a fresh implementation. Status here means the code is in v1.0.0. It does not mean a new test was run for this commit.
 
-| Capability | Status | Next step |
+| Capability | Status | Assessment |
 | --- | --- | --- |
-| PDF parsing, Pydantic contracts, SQLite audit store | Implemented | Assess during the readiness review. |
-| LangGraph extract, audit, and deterministic verifier | Implemented | Assess during the readiness review. |
-| FastAPI audit desk and sample PDFs | Implemented | Assess during the readiness review. |
-| Hybrid policy retrieval (LlamaIndex, FastEmbed, Pinecone, in-memory fallback) | Implemented | Assess. Do not rebuild it as a v2.0 feature. |
-| Prompt-injection scan and untrusted-document wrapper | Implemented | Assess. Do not rebuild it as a v2.0 feature. |
-| Benchmark scripts and `BENCHMARKS.md` | Implemented | Keep the historical report. Do not treat it as a new v2.0 result. |
-| AWS Terraform files | Implemented | Configuration only. Not applied. Do not provision it. Assess the files. |
-| GitHub Actions workflow | Implemented | Historical run 46203682953 succeeded. Not re-run for this step. |
+| PDF parsing, Pydantic contracts, SQLite audit store | Implemented | Keep. SQLite is enough for one process. See the readiness review. |
+| LangGraph extract, audit, and deterministic verifier | Implemented | Keep the graph. The desk still scores unverified findings. Improve that rule. |
+| FastAPI audit desk and sample PDFs | Implemented | Keep. Add a caller check only before a non-local deploy. |
+| Hybrid policy retrieval | Implemented | Keep FastEmbed and the Pinecone-or-memory path. The index is not limited to the current audit. Improve that. Do not replace it. |
+| Prompt-injection scanner | Implemented | Keep. It catches the six coded phrases. Paraphrases can pass. |
+| Benchmark scripts and `BENCHMARKS.md` | Implemented | Historical report only. The mock path does not measure the model. |
+| AWS Terraform files | Implemented | Files only. Not applied. The app does not call S3. Do not provision. |
+| GitHub Actions workflow | Implemented | Historical success on run 46203682953. |
 
 ## v2.0 programme
 
@@ -65,9 +65,12 @@ These already exist on the tagged commit. The next step is assessment, not a fre
 | Annotated tag `v1.0.0` on `d22cd4c` | Implemented | Local tag only. Not pushed. |
 | Branch `develop/v2.0` | Implemented | Created from `d22cd4c`. `main` was not moved. |
 | Upgrade policy, tracker, and changelog | Implemented | This documentation commit. No application code. |
-| Readiness assessment of the v1.0.0 capabilities | Planned | Comes next. No application change until that assessment is agreed. |
-| Stronger reliability work beyond the current graph | Planned | Only after the assessment. Must stay at £0. |
-| Stronger security work beyond the current scanner | Planned | Only after the assessment. Must stay at £0. |
-| Observability on local, zero-cost tooling | Planned | No tool chosen yet. |
-| Azure deployment configuration, not provisioned | Planned | Files only. No cloud spend and no live change. |
-| Feature branches for each major upgrade | Planned | Branch from `develop/v2.0`. |
+| Readiness assessment | Implemented | `docs/PRODUCTION_READINESS.md`, `docs/SKILL_GAP_ANALYSIS.md`, `docs/TECHNOLOGY_DECISIONS.md`. No application code. |
+| Per-audit retrieval filter | Planned | P0. Improve `app/policy_index.py`. Do not add a new vector store. |
+| Risk score ignores unverified findings | Planned | P0. Keep the finding visible with `verified=false`. |
+| Caller check before any non-local deploy | Planned | P0. Not required on localhost. |
+| Shared deterministic money helper | Planned | P1. Use the offline rules on the live path too. |
+| Citation minimum length and honest eval notes | Planned | P1. Do not add Ragas, DeepEval, or Promptfoo. |
+| Audit id on JSON logs | Planned | P1. Do not add Langfuse. |
+| Azure files, unapplied | Planned | Optional and later. No cloud spend. |
+| PostgreSQL, pgvector, Redis, Docling, reranker, MCP, LiteLLM, Ollama, n8n | Blocked | Rejected for this upgrade. The reason is in `docs/TECHNOLOGY_DECISIONS.md`. |
