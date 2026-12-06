@@ -474,6 +474,7 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
                 for item in state.get("retrieval_observations", [])
                 if isinstance(item, dict)
             ],
+            context_limited=bool(state.get("context_limited", False)),
         )
         log_event(
             "financial_calculation_completed",

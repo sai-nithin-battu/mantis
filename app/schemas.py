@@ -115,3 +115,4 @@ class AuditResponse(BaseModel):
     financial_total_reason: Optional[str] = None
     retrieval_status: Literal["observed", "not_performed", "unavailable"] = "unavailable"
     retrieval_observations: List[RetrievalObservation] = Field(default_factory=list)
+    context_limited: bool = False

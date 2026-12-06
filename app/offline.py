@@ -18,7 +18,7 @@ from app.schemas import Citation, Discrepancy, MoneyInput
 # Stop at the next page tag or at the end of an untrusted-document wrapper.
 # A later section must not be attributed to the page that came before it.
 _PAGE_BLOCK = re.compile(
-    r"\[document:\s*(?P<name>.*?)\s*\|\s*page:\s*(?P<page>\d+)\]\n"
+    r"\[document:\s*(?P<name>[^|\]]+?)\s*\|\s*page:\s*(?P<page>\d+)(?:\s*\|[^\]]*)?\]\n"
     r"(?P<body>.*?)(?=\n\[document: |\n</untrusted_vendor_document>|\Z)",
     re.DOTALL,
 )

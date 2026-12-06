@@ -1,8 +1,9 @@
-"""Hybrid retrieval for procurement policy pages.
+"""Policy retrieval for procurement policy pages.
 
-Policy text is embedded with FastEmbed on the local CPU. Each audit gets its
-own in-memory index and, when Pinecone is configured, its own namespace.
-Contract and invoice pages are not chunked here.
+Policy text is chunked by clause, then ranked with BM25, FastEmbed, or both.
+Each audit gets its own in-memory index and its own lexical list. Pinecone,
+when configured, still uses one namespace per audit. That live path is not
+called from the tests. Contract and invoice pages are not chunked here.
 
 This isolates audits from each other. It does not isolate users or tenants.
 A mocked Pinecone client does not prove that a live Pinecone project is isolated.
@@ -26,6 +27,8 @@ from llama_index.core import Document, StorageContext, VectorStoreIndex
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.embeddings.fastembed import FastEmbedEmbedding
 
+from app.chunking import chunk_page
+from app.ranking import bm25_rank, overlap_rerank, reciprocal_rank_fusion
 from app.scope import AuditScope
 
 _EMBED_MODEL_NAME = "BAAI/bge-small-en-v1.5"
@@ -40,8 +43,14 @@ _MAX_TOP_K = 5
 class WorkloadLimit(RuntimeError):
     """The policy text is larger than this process will embed."""
 
+
+class RetrievalFailed(RuntimeError):
+    """Dense retrieval failed. The message does not include document text."""
+
 _embed_model: FastEmbedEmbedding | None = None
 _memory_indexes: dict[str, VectorStoreIndex] = {}
+_lexical: dict[str, list[dict[str, Any]]] = {}
+_STRATEGIES = ("lexical", "dense", "hybrid", "hybrid_rerank")
 _lock = threading.Lock()
 _process_locks: dict[str, Any] = {}
 logger = logging.getLogger("mantis")
@@ -99,6 +108,7 @@ def reset_local_policy_index() -> None:
     """Drop every in-memory audit index. Pinecone data is left unchanged."""
     with _lock:
         _memory_indexes.clear()
+        _lexical.clear()
 
 
 def open_memory_audit_ids() -> list[str]:
@@ -233,9 +243,11 @@ def _documents(doc_name: str, pages: list[dict[str, Any]], scope: AuditScope) ->
         if not text:
             continue
         try:
-            page_number = int(page.get("page_number", 1))
-        except (TypeError, ValueError):
-            page_number = 1
+            page_number = int(page["page_number"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if page_number < 1:
+            continue
         documents.append(
             Document(
                 text=text,
@@ -278,21 +290,74 @@ def bounded_retrieval(query: str, top_k: int) -> tuple[str, int]:
     return cleaned, min(top_k, _MAX_TOP_K)
 
 
+def retrieval_strategy() -> str:
+    """The local ranking mode. An unknown value uses hybrid."""
+    chosen = (os.getenv("MANTIS_RETRIEVAL_STRATEGY") or "dense").strip().lower()
+    if chosen not in _STRATEGIES:
+        return "hybrid"
+    return chosen
+
+
+def _chunks_from_documents(documents: list[Document], scope: AuditScope) -> list[dict[str, Any]]:
+    chunks: list[dict[str, Any]] = []
+    for document in documents:
+        metadata = document.metadata or {}
+        try:
+            page_number = int(metadata.get("page_number", 0))
+        except (TypeError, ValueError):
+            continue
+        chunks.extend(
+            chunk_page(
+                document.text or "",
+                audit_id=scope.audit_id,
+                doc_name=str(metadata.get("doc_name", "")),
+                page_number=page_number,
+                role="procurement_policy",
+            )
+        )
+    if len(chunks) > _MAX_CHUNKS:
+        raise WorkloadLimit("The policy text is too large to embed in this process.")
+    return chunks
+
+
+def _remember_lexical(scope: AuditScope, chunks: list[dict[str, Any]]) -> None:
+    bucket = _lexical.setdefault(scope.audit_id, [])
+    seen = {str(item.get("clause_id")) for item in bucket}
+    for chunk in chunks:
+        if str(chunk.get("clause_id")) in seen:
+            continue
+        bucket.append(chunk)
+        seen.add(str(chunk.get("clause_id")))
+
+
 def _index_in_memory(documents: list[Document], scope: AuditScope) -> int:
-    """Chunk policy pages into the index that belongs to this audit id."""
+    """Embed clause chunks into the index that belongs to this audit id."""
+    from llama_index.core.schema import TextNode
+
+    chunks = _chunks_from_documents(documents, scope)
+    nodes = [
+        TextNode(
+            text=str(chunk["text"]),
+            metadata={
+                "audit_id": chunk["audit_id"],
+                "doc_name": chunk["doc_name"],
+                "page_number": chunk["page_number"],
+                "role": chunk["role"],
+                "clause_id": chunk["clause_id"],
+            },
+            id_=str(chunk["clause_id"]),
+        )
+        for chunk in chunks
+    ]
     embed_model = embedding_model()
     with _lock:
+        _remember_lexical(scope, chunks)
         existing = _memory_indexes.get(scope.audit_id)
         if existing is None:
-            _memory_indexes[scope.audit_id] = VectorStoreIndex.from_documents(
-                documents,
-                embed_model=embed_model,
-                transformations=[_splitter()],
-            )
-        else:
-            for document in documents:
-                existing.insert(document)
-    return len(documents)
+            _memory_indexes[scope.audit_id] = VectorStoreIndex(nodes, embed_model=embed_model)
+        elif nodes:
+            existing.insert_nodes(nodes)
+    return len(chunks)
 
 
 def _ensure_pinecone_index(api_key: str, name: str) -> Any:
@@ -396,6 +461,8 @@ def index_policy_pages(doc_name: str, pages: list[dict[str, Any]], scope: AuditS
     if not documents:
         return 0
     _reject_oversized_embedding(documents)
+    with _lock:
+        _remember_lexical(scope, _chunks_from_documents(documents, scope))
     from app.observe import elapsed_ms, log_event, note_process
 
     started = time.perf_counter()
@@ -506,12 +573,88 @@ def public_observations(clauses: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return observations
 
 
-def _memory_clauses(query: str, scope: AuditScope, top_k: int) -> list[dict[str, Any]]:
+def _scoped_chunks(scope: AuditScope) -> list[dict[str, Any]]:
+    """Clauses for this audit, filtered before any ranking."""
     with _lock:
-        index = _memory_indexes.get(scope.audit_id)
-    if index is None:
+        stored = list(_lexical.get(scope.audit_id, []))
+    kept: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for chunk in stored:
+        clause_id = str(chunk.get("clause_id") or "")
+        if not clause_id or clause_id in seen:
+            continue
+        if chunk.get("audit_id") != scope.audit_id:
+            continue
+        if chunk.get("role") not in {None, "", "procurement_policy"}:
+            continue
+        if scope.document_names and chunk.get("doc_name") not in scope.document_names:
+            continue
+        seen.add(clause_id)
+        kept.append(chunk)
+    return kept
+
+
+def _memory_clauses(query: str, scope: AuditScope, top_k: int) -> list[dict[str, Any]]:
+    """Rank this audit's chunks. Other audits are not in the candidate list."""
+    corpus = _scoped_chunks(scope)
+    if not corpus:
         return []
-    return _clauses_from_matches(index.as_retriever(similarity_top_k=top_k).retrieve(query))
+    strategy = retrieval_strategy()
+    by_id = {str(chunk["clause_id"]): chunk for chunk in corpus}
+    lexical_ids = [] if strategy == "dense" else bm25_rank(query, corpus)
+    dense_ids: list[str] = []
+    if strategy != "lexical":
+        with _lock:
+            index = _memory_indexes.get(scope.audit_id)
+        if index is not None:
+            window = min(_MAX_CHUNKS, max(top_k * 4, top_k))
+            try:
+                matches = _clauses_from_matches(index.as_retriever(similarity_top_k=window).retrieve(query))
+            except Exception as exc:
+                if strategy == "dense":
+                    raise RetrievalFailed("The embedding query failed.") from exc
+                matches = []
+            for clause in matches:
+                if not _keep_clause(clause, scope):
+                    continue
+                identity = "|".join(
+                    (
+                        scope.audit_id,
+                        str(clause.get("doc_name", "")),
+                        str(clause.get("page_number", "")),
+                        hashlib.sha256(str(clause.get("text", "")).encode("utf-8")).hexdigest(),
+                    )
+                )
+                clause_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+                clause["clause_id"] = clause_id
+                clause.setdefault("role", "procurement_policy")
+                current = by_id.get(clause_id)
+                if current is None:
+                    by_id[clause_id] = clause
+                elif clause.get("score") is not None:
+                    current["score"] = clause["score"]
+                if clause_id not in dense_ids:
+                    dense_ids.append(clause_id)
+    if strategy == "lexical":
+        ordered = lexical_ids
+    elif strategy == "dense":
+        ordered = dense_ids
+    else:
+        ordered = reciprocal_rank_fusion([lexical_ids, dense_ids])
+    if strategy == "hybrid_rerank":
+        ordered = overlap_rerank(query, ordered, list(by_id.values()))
+    selected: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for clause_id in ordered:
+        if clause_id in seen or clause_id not in by_id:
+            continue
+        seen.add(clause_id)
+        selected.append(dict(by_id[clause_id]))
+        if len(selected) >= top_k:
+            break
+    for clause in selected:
+        clause["strategy"] = strategy
+    return selected
 
 
 def release_audit_index(scope: AuditScope) -> str:
@@ -526,6 +669,7 @@ def release_audit_index(scope: AuditScope) -> str:
         raise TypeError("Cleanup requires an AuditScope created by the server.")
     with _lock:
         _memory_indexes.pop(scope.audit_id, None)
+        _lexical.pop(scope.audit_id, None)
     api_key = _pinecone_api_key()
     outcome = "released"
     if api_key:
