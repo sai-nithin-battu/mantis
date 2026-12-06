@@ -10,6 +10,7 @@ A mocked Pinecone client does not prove that a live Pinecone project is isolated
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -74,10 +75,16 @@ def registry_path() -> Path:
     return Path(__file__).resolve().parent.parent / ".mantis_inflight.json"
 
 
-def is_policy_document(document_name: str) -> bool:
-    """True when a file should be retrieved as policy rather than parsed as a table."""
-    folded = document_name.casefold()
-    return "policy" in folded or "policies" in folded
+def is_policy_document(document_name: str, text: str = "", explicit_role: str | None = None) -> bool:
+    """True when the document role is procurement policy.
+
+    The filename still counts, so existing policy files keep their role.
+    Page text can classify a file whose name does not contain "policy".
+    An uncertain file stays unknown and is not indexed.
+    """
+    from app.roles import is_procurement_policy
+
+    return is_procurement_policy(document_name, text, explicit_role)
 
 
 def embedding_model() -> FastEmbedEmbedding:
@@ -456,14 +463,47 @@ def retrieve_policy_clauses(query: str, scope: AuditScope, top_k: int = 5) -> li
     else:
         clauses = _memory_clauses(cleaned, scope, top_k)
     kept = [clause for clause in clauses if _keep_clause(clause, scope)]
+    latency_ms = elapsed_ms(started)
+    for rank, clause in enumerate(kept, start=1):
+        identity = "|".join(
+            (
+                scope.audit_id,
+                str(clause.get("doc_name", "")),
+                str(clause.get("page_number", "")),
+                hashlib.sha256(str(clause.get("text", "")).encode("utf-8")).hexdigest(),
+            )
+        )
+        clause["clause_id"] = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+        clause["rank"] = rank
+        clause["method"] = backend
+        clause["latency_ms"] = latency_ms
     log_event(
         "retrieval_completed",
         stage="retrieval",
         outcome="ok",
-        duration_ms=elapsed_ms(started),
+        duration_ms=latency_ms,
         retrieval_backend=backend,
     )
     return kept
+
+
+def public_observations(clauses: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Retrieval facts for metrics. The clause text stays inside the process."""
+    observations: list[dict[str, Any]] = []
+    for clause in clauses:
+        if "clause_id" not in clause:
+            continue
+        observations.append(
+            {
+                "clause_id": clause["clause_id"],
+                "document_name": clause.get("doc_name", ""),
+                "page_number": clause.get("page_number", 1),
+                "rank": clause.get("rank", 0),
+                "method": clause.get("method", "memory"),
+                "latency_ms": clause.get("latency_ms", 0),
+            }
+        )
+    return observations
 
 
 def _memory_clauses(query: str, scope: AuditScope, top_k: int) -> list[dict[str, Any]]:

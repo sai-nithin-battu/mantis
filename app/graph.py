@@ -132,6 +132,8 @@ class AuditState(TypedDict):
     risk_score: int
     status_log: list[str]
     security_alerts: list[str]
+    retrieval_status: str
+    retrieval_observations: list[dict[str, Any]]
 
 
 class DiscrepancyBatch(BaseModel):
@@ -521,9 +523,18 @@ def verify_discrepancies(
             _citation_can_support_claim(citation, pages) for citation in discrepancy.citations
         )
         assessment = assess_claim(discrepancy)
-        validated = quotes_exist and assessment.validated
+        from app.conflicts import confirmation_block
+
+        blocked = confirmation_block(
+            pages,
+            discrepancy.summary,
+            {citation.document_name for citation in discrepancy.citations},
+        )
+        validated = quotes_exist and assessment.validated and blocked is None
         if not quotes_exist:
             reason = "A cited quote was not found on the named page."
+        elif blocked:
+            reason = blocked
         elif validated:
             reason = None
         else:
@@ -687,7 +698,11 @@ def _is_policy_page(page: dict[str, Any]) -> bool:
     """Policy files are retrieved. Everything else stays a full page."""
     from app.policy_index import is_policy_document
 
-    return is_policy_document(str(page.get("document_name", "")))
+    return is_policy_document(
+        str(page.get("document_name", "")),
+        str(page.get("text", "")),
+        page.get("role") if isinstance(page.get("role"), str) else None,
+    )
 
 
 def _scope_from_state(state: AuditState) -> Any:
@@ -794,6 +809,8 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
     if not pages_have_text(pages) and not state.get("extracted_facts", "").strip():
         return {
             "raw_discrepancies": [],
+            "retrieval_status": "not_performed",
+            "retrieval_observations": [],
             "status_log": _append_log(
                 state,
                 "Auditor: there was no source text to cross-check.",
@@ -809,12 +826,15 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
         )
         if part
     ) or "procurement policy rates payment terms expenses and approval limits"
+    retrieval_status = "not_performed"
+    retrieval_observations: list[dict[str, Any]] = []
     try:
-        from app.policy_index import retrieve_policy_clauses
+        from app.policy_index import public_observations, retrieve_policy_clauses
 
         scope = _scope_from_state(state)
         if scope is None:
             policy_clauses = []
+            retrieval_status = "not_performed"
             from app.observe import log_event
 
             log_event(
@@ -825,8 +845,12 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
             )
         else:
             policy_clauses = retrieve_policy_clauses(query, scope, top_k=5)
+            retrieval_status = "observed"
+            retrieval_observations = public_observations(policy_clauses)
     except Exception:
         policy_clauses = []
+        retrieval_status = "unavailable"
+        retrieval_observations = []
     messages = _auditor_messages(state, policy_clauses)
     try:
         structured = llm.with_structured_output(DiscrepancyBatch)
@@ -882,6 +906,8 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
 
     return {
         "raw_discrepancies": [item.model_dump() for item in discrepancies],
+        "retrieval_status": retrieval_status,
+        "retrieval_observations": retrieval_observations,
         "status_log": log,
     }
 
@@ -978,6 +1004,8 @@ class AuditPipelineRun:
             "risk_score": 0,
             "status_log": [],
             "security_alerts": [],
+            "retrieval_status": "not_performed",
+            "retrieval_observations": [],
         }
         final_state: AuditState = initial
         async for mode, chunk in audit_graph.astream(

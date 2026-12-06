@@ -74,6 +74,19 @@ class Discrepancy(BaseModel):
     calculation: Optional[FinancialCalculation] = None
 
 
+class RetrievalObservation(BaseModel):
+    """One retrieved clause, without the clause text."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    clause_id: str
+    document_name: str
+    page_number: int = Field(ge=1)
+    rank: int = Field(ge=1)
+    method: Literal["memory", "pinecone"]
+    latency_ms: int = Field(ge=0)
+
+
 class AuditResponse(BaseModel):
     """The persisted outcome of a single audit run."""
 
@@ -100,3 +113,5 @@ class AuditResponse(BaseModel):
     confirmed_financial_total: Optional[str] = None
     financial_total_status: Optional[Literal["confirmed", "review"]] = None
     financial_total_reason: Optional[str] = None
+    retrieval_status: Literal["observed", "not_performed", "unavailable"] = "unavailable"
+    retrieval_observations: List[RetrievalObservation] = Field(default_factory=list)

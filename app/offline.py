@@ -178,32 +178,9 @@ def review_tagged_text(tagged: str) -> list[Discrepancy]:
     pages = _pages_from_tagged_text(tagged)
     findings: list[Discrepancy] = []
 
-    rates = _first_by_value(_collect_rates(pages))
-    if len(rates) >= 2:
-        low = min(rates, key=lambda hit: hit.value)
-        high = max(rates, key=lambda hit: hit.value)
-        if high.value > low.value:
-            hours = _hours(pages)
-            inputs = [_input("invoiced_rate", high), _input("contracted_rate", low)]
-            citations = [_citation(high), _citation(low)]
-            if hours is not None:
-                inputs.append(_input("quantity", hours, None))
-                citations.append(_citation(hours))
-            calculation = calculate("unit_rate_overcharge", inputs)
-            findings.append(
-                Discrepancy(
-                    category="pricing",
-                    severity="high",
-                    summary=(
-                        f"An hourly rate of {_gbp(high.value)} is billed against "
-                        f"a stated rate of {_gbp(low.value)}."
-                    ),
-                    financial_impact=None,
-                    citations=citations,
-                    calculation=calculation,
-                    impact_confirmed=calculation.effect == "discrepancy",
-                )
-            )
+    from app.conflicts import rate_findings
+
+    findings.extend(rate_findings(pages))
 
     terms = _first_by_value(_collect_terms(pages))
     if len(terms) >= 2:

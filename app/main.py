@@ -64,7 +64,7 @@ from app.policy_index import (
     register_inflight,
     release_audit_index,
 )
-from app.schemas import AuditResponse, Discrepancy
+from app.schemas import AuditResponse, Discrepancy, RetrievalObservation
 from app.scope import AuditScope, new_audit_id
 
 configure_logging()
@@ -466,6 +466,12 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
             documents_analysed=[name for name, _payload in documents],
             security_alerts=[str(alert) for alert in state.get("security_alerts", [])],
             created_at=created_at,
+            retrieval_status=state.get("retrieval_status", "unavailable"),  # type: ignore[arg-type]
+            retrieval_observations=[
+                RetrievalObservation.model_validate(item)
+                for item in state.get("retrieval_observations", [])
+                if isinstance(item, dict)
+            ],
         )
         log_event(
             "financial_calculation_completed",

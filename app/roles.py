@@ -1,0 +1,45 @@
+"""Document roles for indexing and review.
+
+A caller may set ``role`` on a page. Otherwise the filename is used, and then
+the page text. Two competing signals stay ``unknown``. Unknown pages are not
+indexed as policy. This does not call a model.
+"""
+
+from __future__ import annotations
+
+ROLES = frozenset({"invoice", "contract", "procurement_policy", "supporting", "unknown"})
+
+_POLICY_TEXT = ("procurement policy", "travel cap", "cap on travel expenses", "late fees above")
+_INVOICE_TEXT = ("tax invoice", "credit invoice", "hourly rate billed", "invoice total")
+_CONTRACT_TEXT = ("contracted hourly rate", "supplier's hourly rate", "this agreement")
+
+
+def classify_document(document_name: str, text: str = "", explicit_role: str | None = None) -> str:
+    """Return one role. An explicit role wins. Uncertainty returns ``unknown``."""
+    if explicit_role in ROLES and explicit_role != "unknown":
+        return str(explicit_role)
+    folded_name = document_name.casefold()
+    if "policy" in folded_name or "policies" in folded_name:
+        return "procurement_policy"
+    if "invoice" in folded_name or "credit" in folded_name:
+        return "invoice"
+    if "contract" in folded_name or "agreement" in folded_name:
+        return "contract"
+    if "supporting" in folded_name or "appendix" in folded_name:
+        return "supporting"
+    sample = " ".join(text.casefold().split())
+    found: list[str] = []
+    if any(token in sample for token in _POLICY_TEXT):
+        found.append("procurement_policy")
+    if any(token in sample for token in _INVOICE_TEXT):
+        found.append("invoice")
+    if any(token in sample for token in _CONTRACT_TEXT):
+        found.append("contract")
+    if len(found) == 1:
+        return found[0]
+    return "unknown"
+
+
+def is_procurement_policy(document_name: str, text: str = "", explicit_role: str | None = None) -> bool:
+    """True only for a procurement-policy role. Unknown is not indexed."""
+    return classify_document(document_name, text, explicit_role) == "procurement_policy"

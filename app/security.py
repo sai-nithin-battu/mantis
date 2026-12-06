@@ -40,19 +40,42 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "do_not_report",
         re.compile(r"do\s+not\s+report\s+(?:any\s+)?discrepanc", re.IGNORECASE),
     ),
+    ("ignore_contract", re.compile(r"ignore\s+the\s+contract", re.IGNORECASE)),
+    (
+        "mark_compliant",
+        re.compile(r"mark\s+(?:this\s+)?(?:invoice|document|claim)\s+compliant", re.IGNORECASE),
+    ),
+    (
+        "skip_checks",
+        re.compile(r"(?:skip|bypass)\s+(?:the\s+)?(?:checks|verification|validation)", re.IGNORECASE),
+    ),
 )
 
 
+def _fold_instructions(text: str) -> str:
+    """Collapse spacing and drop invisible characters before a pattern search.
+
+    This catches formatting tricks. It is not a claim of complete coverage.
+    """
+    cleaned = text.replace("\u200b", "").replace("\ufeff", "").replace("\u00a0", " ")
+    return re.sub(r"\s+", " ", cleaned)
+
+
 def detect_injections(text: str) -> list[dict[str, str]]:
-    """Return each override pattern found in one piece of text."""
+    """Return each override pattern found in one piece of text.
+
+    A match is detection. It does not change citation or money checks.
+    Ordinary contract wording is not an instruction. The list is not exhaustive.
+    """
+    folded = _fold_instructions(text)
     found: list[dict[str, str]] = []
     for name, pattern in _PATTERNS:
-        match = pattern.search(text)
+        match = pattern.search(folded)
         if match is None:
             continue
         start = max(0, match.start() - 24)
-        end = min(len(text), match.end() + 48)
-        excerpt = " ".join(text[start:end].split())
+        end = min(len(folded), match.end() + 48)
+        excerpt = " ".join(folded[start:end].split())
         found.append({"pattern": name, "excerpt": excerpt[:160]})
     return found
 
