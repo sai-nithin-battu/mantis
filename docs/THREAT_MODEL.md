@@ -29,7 +29,7 @@ There is no separate reviewer role and no second organisation.
 
 | Threat | Example | Control |
 | --- | --- | --- |
-| Cross-audit retrieval | Audit B’s invoice is compared with audit A’s travel cap | Namespace and memory map keyed by `audit_id`. Retrieval requires that id. |
+| Cross-audit retrieval | Audit B’s invoice is compared with audit A’s travel cap | Namespace and memory map keyed by `audit_id`. Lexical candidates are filtered to that id before ranking. |
 | Concurrent clobber | Two requests reset one global index | No global index. |
 | Forgotten filter | A query helper is called with only a string | The scope argument is required. |
 | Remote failure opens the shared index | Pinecone times out and the code reads `_memory_index` | Fallback creates a private index. It does not read a shared one. |
@@ -60,7 +60,12 @@ There is no separate reviewer role and no second organisation.
 | SQLite file copied from the laptop | The database is not encrypted. Loopback authentication does not protect a stolen disk. |
 | Free-tier exhaustion | The design stops the call. It does not buy capacity. |
 | Two people sharing one deployment | User isolation is not this release. `POST /api/jobs` uses the same shared secret. A job id is not a user id. |
-| A job run twice after a crash | The lease can expire and the worker can run the audit again. That is at-least-once. It is not exactly-once, and running jobs are not cancelled. |
+| A job run twice after a crash | The lease can expire and a later worker can run the audit again. The expired worker cannot write, because the fence no longer matches. A successful job still stores one calculation. Cancellation of a live worker is not implemented. |
+| Idempotency key reused for a different PDF | The first job would be returned for the second file | The key is stored with a content hash. Different bytes receive HTTP 409. |
+| Upload path leaves the job directory | A filename contains `../` | The name must be one PDF segment. The resolved path has to stay under the job directory. |
+| Queued upload ignores the size limit | A job accepts more than the synchronous route | The job route uses the same 8-file, 8 MB, and 16 MB ceilings. |
+| PDFs kept after the job | The directory remains as an archive | The worker deletes the directory at a terminal state. There is no long-term document archive. Rows remain. |
+| pgvector treated as tested | An adapter module exists | `connect` raises. No pgvector query was executed. |
 | PostgreSQL assumed from the models | The models can speak PostgreSQL. This environment did not run a PostgreSQL server, so that engine is unverified. |
 
 ## Shared secret, user accounts, and RBAC

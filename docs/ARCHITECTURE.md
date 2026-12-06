@@ -290,11 +290,33 @@ The completion log and the JSON formatter gain `audit_id`. A Pinecone fallback l
 
 ## What stays
 
-FastEmbed `BAAI/bge-small-en-v1.5`, the LlamaIndex splitter for policy pages only, the offline reviewer, the phrase scanner, the Docker file, the GitHub Actions test job, and the unapplied Terraform files.
+FastEmbed `BAAI/bge-small-en-v1.5`, the offline reviewer, the phrase scanner, the Docker file, the GitHub Actions test job, and the unapplied Terraform files. The memory index now stores clause chunks from `app/chunking.py`. The Pinecone path still uses the LlamaIndex sentence splitter and was not called.
+
+## Retrieval
+
+```mermaid
+flowchart LR
+  page["PyMuPDF page text"] --> chunks["clause chunks"]
+  chunks --> lexical["BM25 list for this audit"]
+  chunks --> dense["FastEmbed memory index for this audit"]
+  lexical --> rank["selected strategy"]
+  dense --> rank
+  rank --> context["context window"]
+```
+
+The default strategy is `dense`. `MANTIS_RETRIEVAL_STRATEGY` can select `lexical`, `hybrid`, or `hybrid_rerank`. Candidates are filtered to the audit id and the uploaded filenames before ranking. Clause ids are a hash of audit, document, page, and text. They do not include the rank.
+
+A monetary clause is kept in the model context even when the character budget is full. The response then sets `context_limited`. Rule checks still read the uploaded pages.
+
+`app/persistence/pgvector_store.py` describes a `vector` extension and a table. `connect` raises. No PostgreSQL server was started, and no pgvector query was run.
+
+Docling was not added. PyMuPDF already returns the page text these chunks use. Docling's gain would be layout models, and those models would be downloaded. That cost was not justified by a parse failure in the current PDFs.
 
 ## Job store
 
-`POST /api/audit` still parses, runs the graph, and writes the JSON row in `app/database.py`. `POST /api/jobs` only queues. `app/persistence/worker.py` leases one row and runs the same graph off the request. The normalised tables are created by Alembic revision `0001_initial`. SQLite is the tested engine. PostgreSQL is the same models behind `MANTIS_DATABASE_URL` and has not been executed here.
+`POST /api/audit` still parses, runs the graph, and writes the JSON row in `app/database.py`. `POST /api/jobs` only queues. `app/persistence/worker.py` leases one row and runs the same graph off the request. The normalised tables are created by Alembic revisions `0001_initial` and `0002_job_fence`. SQLite is the tested engine. PostgreSQL is the same models behind `MANTIS_DATABASE_URL` and has not been executed here.
+
+A repeated idempotency key is accepted only when the SHA-256 of the filenames and bytes matches. A different upload is HTTP 409. The worker can finish a job only while its fence and lease are current. `renew_lease` extends that lease. A second complete does not insert another calculation. Upload names must be a single PDF filename, and the same 8-file, 8 MB, 16 MB limits apply. The worker deletes the PDF directory when the job completes or fails for the last time. The SQLite rows stay. A failure category is the word `worker`, not the exception text.
 
 ```mermaid
 flowchart LR

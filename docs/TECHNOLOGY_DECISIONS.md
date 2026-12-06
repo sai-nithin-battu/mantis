@@ -26,7 +26,7 @@ Hardware notes refer to a typical student laptop (8–16 GB RAM, no separate GPU
 | Cost | Postgres plus pgvector, for a policy that is a few pages. |
 | Hardware | Same as Postgres, plus the existing FastEmbed model. |
 | £0 | Local only. |
-| Decision | **Reject**. Fix the filter on the index that already exists. If Pinecone quota is exhausted, stay on the in-memory index and stop. Do not add a second vector store. |
+| Decision | **Reject as the default.** The tested path stays the in-memory FastEmbed index. An optional adapter in `app/persistence/pgvector_store.py` documents the `vector` extension and refuses to connect. That adapter was not executed. |
 
 ## Alembic
 

@@ -77,6 +77,7 @@ These already exist on the tagged commit. The next step is assessment, not a fre
 | v2 custom scorer | Implemented | Commit `a9c315f`. Count-based F1, two false-acceptance denominators, and maximum-cardinality matching. Held-out was not run. The commit does not sign the labels. |
 | Development evaluation | Provisional | Commits `8e04e90` and `193c481`, plus the report under `docs/evaluations/`. Rules reviewer, not LLM accuracy. Labels remain `pending_human_review`. Live mode stays disabled. |
 | Reliability remediation | Implemented | Conflicting rates stay in review, invoices stay separate, retrieval observations omit clause text, and closed-rule denominators include misses. `dev-21` is recorded for adjudication and was not relabelled. |
-| Job store | Implemented on SQLite | `POST /api/jobs`, Alembic `0001_initial`, lease and retry. PostgreSQL models are present and were not executed against a server. |
+| Job store | Implemented on SQLite | `POST /api/jobs`, Alembic `0001_initial` and `0002_job_fence`, lease, fence, and content hash. PostgreSQL models are present and were not executed against a server. |
+| Retrieval strategies | Implemented locally | Dense is the default after `docs/evaluations/retrieval-dev-0.md`. Lexical and hybrid are selectable. The overlap rerank was measured and not selected. pgvector is described and untested. Docling was not added. |
 | Deferred experiments | Planned | PostgreSQL, local vectors, MCP, broader eval packs, OpenTelemetry, Docker build, Azure files. Isolated, £0, not core imports. See the decisions file. |
 | Docling, reranker, LiteLLM, Ollama, n8n, Presidio, Langfuse, Redis | Planned | Not in the core. An experiment needs a fixture the six ADRs cannot handle. |
