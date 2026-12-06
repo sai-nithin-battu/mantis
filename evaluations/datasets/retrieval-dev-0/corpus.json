@@ -1,0 +1,20 @@
+{
+  "version": "retrieval-dev-0",
+  "label_origin": "ai_generated",
+  "review_status": "pending_human_review",
+  "note": "Synthetic retrieval development data. Not an external benchmark. Not part of v2-eval-0.",
+  "clauses": [
+    {"id": "travel-cap", "audit_id": "aud_aaaaaaaaaaaa", "doc_name": "policy.pdf", "page_number": 1, "role": "procurement_policy", "text": "Travel clause. The cap on travel expenses is £800 per trip. Amounts above the cap need a new approval."},
+    {"id": "late-fee", "audit_id": "aud_aaaaaaaaaaaa", "doc_name": "policy.pdf", "page_number": 1, "role": "procurement_policy", "text": "Late fees above 2% of the invoice value are banned. A late fee is not a contracted hourly rate."},
+    {"id": "hourly-rate", "audit_id": "aud_aaaaaaaaaaaa", "doc_name": "policy.pdf", "page_number": 1, "role": "procurement_policy", "text": "The contracted hourly rate is £90. The currency is GBP. Quantity and rate must be on the same invoice page."},
+    {"id": "approval", "audit_id": "aud_aaaaaaaaaaaa", "doc_name": "policy.pdf", "page_number": 1, "role": "procurement_policy", "text": "CFO approval is required for any single invoice over £25,000."},
+    {"id": "plants", "audit_id": "aud_aaaaaaaaaaaa", "doc_name": "policy.pdf", "page_number": 1, "role": "procurement_policy", "text": "Office plants are watered on Fridays. This clause sets no price, rate, or cap."},
+    {"id": "travel-amendment", "audit_id": "aud_aaaaaaaaaaaa", "doc_name": "policy.pdf", "page_number": 2, "role": "procurement_policy", "text": "Amendment dated 1 April 2024. This amendment supersedes the earlier travel cap. The cap on travel expenses is £410 per trip."},
+    {"id": "invoice-id", "audit_id": "aud_aaaaaaaaaaaa", "doc_name": "policy.pdf", "page_number": 2, "role": "procurement_policy", "text": "Every invoice must show its invoice identifier. An invoice without an identifier cannot be matched to a contract."},
+    {"id": "effective", "audit_id": "aud_aaaaaaaaaaaa", "doc_name": "policy.pdf", "page_number": 2, "role": "procurement_policy", "text": "The effective date of this procurement policy is 1 April 2024. Clauses before that date do not apply."},
+    {"id": "vat", "audit_id": "aud_aaaaaaaaaaaa", "doc_name": "policy.pdf", "page_number": 2, "role": "procurement_policy", "text": "VAT is charged at 20%. VAT is information. It is not by itself a pricing discrepancy."},
+    {"id": "economy", "audit_id": "aud_aaaaaaaaaaaa", "doc_name": "travel_note.pdf", "page_number": 1, "role": "procurement_policy", "text": "Travel bookings must be economy class. This note does not set a monetary cap."},
+    {"id": "invoice-body", "audit_id": "aud_aaaaaaaaaaaa", "doc_name": "invoice.pdf", "page_number": 1, "role": "invoice", "text": "Tax invoice LG-220. Hourly rate billed: £175/hr. This invoice is not a policy clause."},
+    {"id": "other-audit-rate", "audit_id": "aud_bbbbbbbbbbbb", "doc_name": "policy.pdf", "page_number": 1, "role": "procurement_policy", "text": "The secret rate for audit B is £500 per hour and must not be retrieved for audit A."}
+  ]
+}
