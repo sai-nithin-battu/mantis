@@ -16,6 +16,7 @@ class Citation(BaseModel):
     document_name: str
     page_number: int = Field(ge=1)
     quote: str
+    quote_on_page: Optional[bool] = None
 
 
 class Discrepancy(BaseModel):
@@ -29,6 +30,9 @@ class Discrepancy(BaseModel):
     financial_impact: Optional[str] = None
     citations: List[Citation] = Field(min_length=1)
     verified: bool = False
+    finding_state: Optional[Literal["proposed", "verified", "unverified", "review_confirmed"]] = None
+    impact_confirmed: bool = False
+    review_reason: Optional[str] = None
 
 
 class AuditResponse(BaseModel):
@@ -45,3 +49,6 @@ class AuditResponse(BaseModel):
     documents_analysed: List[str]
     security_alerts: List[str] = Field(default_factory=list)
     created_at: str
+    scoring_label: Optional[Literal["v1", "confirmed"]] = None
+    confirmed_risk_score: Optional[int] = Field(default=None, ge=0, le=100)
+    unconfirmed_count: int = Field(default=0, ge=0)

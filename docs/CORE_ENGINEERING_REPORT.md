@@ -1,6 +1,6 @@
 # Core engineering report
 
-Phase A only. Phases B to E have not been implemented. Nothing in this file was committed. No live Groq or Pinecone call was made. Additional spend is £0.
+Phase A is committed locally on `develop/v2.0` as `5b98aae`. Phase B is implemented and tested, and is not committed. Phases C to E have not been started. No live Groq or Pinecone call was made. Additional spend is £0. `main` and the tag `v1.0.0` remain at `d22cd4cc3071baac235c48611629ee747faa997a`. Nothing has been pushed.
 
 ## Phase A — audit isolation
 
@@ -18,12 +18,37 @@ Policy retrieval used one in-memory index for the process and one Pinecone index
 
 This is audit isolation. It is not user isolation and it is not tenant isolation. Tests that replace `_pinecone_upsert`, `_pinecone_retrieve`, or `_pinecone_delete_namespace` do not establish live Pinecone isolation.
 
+### Tests recorded with the reliability review
+
+`PYTHONPATH=. python3 -m pytest -q` on 6 December 2026, before Phase B: **38 passed in 3.30s**. Python 3.12.3. No live Groq or Pinecone call was made. That is the result recorded for commit `5b98aae`. It is not the historical GitHub Actions result of 25 passed.
+
+## Phase B — citation verification and confirmed risk
+
+### Problem
+
+v1 treated a quote found on the named page as enough to count the finding in the risk score. A short or unrelated sentence, a wrong number, or a quote from the wrong document could still raise the score. Old SQLite rows were scored under that rule and must keep the score they stored.
+
+### What changed
+
+Verification now has three separate questions.
+
+1. **The quote exists.** `citation_is_supported` requires the normalised quote to be a substring of the named document and page. The quote must be at least 20 characters, and either four words or a line that contains a digit. `Invoice total: £27,500.` passes. `£900` does not. Existence is not claim correctness.
+2. **The evidence is relevant.** `assess_claim` looks for the fields the sentence names, such as a billed hourly rate and a contracted hourly rate. A travel sentence cited with rate lines is not relevant.
+3. **The claim is validated.** The same function accepts only a closed list of sentences. The billed value must come from a billed line, and the stated value from a contracted line. Reversed roles, conflicting citations, and a line that contains "unless" stay unconfirmed. £1,200.00 and £1200 are the same amount. Copying a quotation into the summary is not a validated claim. Severity is not evidence.
+4. **Anything else is an unconfirmed observation.** `finding_state` is `unverified`, with a `review_reason`. That does not mean the observation is false. `calculate_risk_score` ignores it. `review_confirmed` is reserved and scores 0.
+
+New audits are saved with `scoring_label="confirmed"`, `confirmed_risk_score` equal to `risk_score`, and `unconfirmed_count`. `impact_confirmed` is always false. `financial_impact` is a reported figure, not a confirmed calculation. Phase C owns confirmed amounts.
+
+A stored v1 record has no `scoring_label`. Loading it does not rescore it. Metrics average `confirmed_risk_score` only for rows labelled `confirmed`, and they report `legacy_audit_count` separately. `total_audits` still counts every row.
+
+The desk labels a new score "Rule-checked risk" and states that the score is not a guarantee of complete audit correctness. Validated findings and unconfirmed observations are listed separately. Needs review does not describe those observations as false. A citation is labelled as found on the page, not found, or stored. A v1 record is labelled "v1 risk score" and keeps its stored badges.
+
+The mock evaluation plants the source quotes as the finding summary, then adds one quote that is not in the document. It checks that the verifier drops that planted quote. It does not measure the live model. `BENCHMARKS.md` was not edited.
+
 ### Tests in this session
 
-`PYTHONPATH=. python3 -m pytest -q` on 6 December 2026, after the reliability review: **38 passed in 3.30s**. Python 3.12.3. No live Groq or Pinecone call was made.
-
-The new file is `tests/test_isolation.py` (8 tests). The previous offline suite is still included. This is not the historical GitHub Actions result of 25 passed.
+`PYTHONPATH=. python3 -m pytest -q` on 6 December 2026, after the claim review: **49 passed in 3.25s**. Python 3.12.3. `GROQ_API_KEY` and `PINECONE_API_KEY` were unset by `tests/conftest.py`. This is not the historical CI result and it is not a new live benchmark.
 
 ## Not started
 
-Citation states, the confirmed risk score, the Decimal calculator, network authentication, and the richer log fields. Historical `BENCHMARKS.md` was not edited and was not re-run.
+The Decimal calculator, network authentication, and the richer log fields. Historical `BENCHMARKS.md` was not edited and was not re-run.

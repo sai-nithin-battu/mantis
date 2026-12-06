@@ -47,6 +47,8 @@ class AuditMetrics(TypedDict):
     avg_latency_ms: float
     avg_risk_score: float
     avg_verification_rate: float
+    legacy_audit_count: int
+    confirmed_audit_count: int
 
 
 @contextmanager
@@ -150,25 +152,49 @@ def list_audits(limit: int = 20) -> list[AuditResponse]:
 
 
 def get_metrics() -> AuditMetrics:
-    """Return audit volume and averages used for production monitoring.
+    """Return volume and averages.
 
-    Averages are 0.0 when no audits have been stored.
+    Confirmed audits use the confirmed risk score. Rows saved before that
+    field existed are counted as legacy and are not folded into the average,
+    because their score included unverified findings.
     """
     init_db()
     with get_connection() as connection:
-        row = connection.execute(
+        rows = connection.execute(
             """
-            SELECT
-                COUNT(*) AS total_audits,
-                AVG(latency_ms) AS avg_latency_ms,
-                AVG(risk_score) AS avg_risk_score,
-                AVG(citation_verification_rate) AS avg_verification_rate
+            SELECT latency_ms, citation_verification_rate, result_json
             FROM audits
             """
-        ).fetchone()
+        ).fetchall()
+    latencies: list[float] = []
+    rates: list[float] = []
+    confirmed_scores: list[float] = []
+    legacy = 0
+    for row in rows:
+        latencies.append(float(row["latency_ms"] or 0))
+        rates.append(float(row["citation_verification_rate"] or 0))
+        try:
+            payload = json.loads(row["result_json"])
+        except json.JSONDecodeError:
+            legacy += 1
+            continue
+        if isinstance(payload, dict) and payload.get("scoring_label") == "confirmed":
+            score = payload.get("confirmed_risk_score", payload.get("risk_score", 0))
+            confirmed_scores.append(float(score or 0))
+        else:
+            legacy += 1
+    total = len(rows)
+
+    def _avg(values: list[float]) -> float:
+        if not values:
+            return 0.0
+        return sum(values) / len(values)
+
     return AuditMetrics(
-        total_audits=int(row["total_audits"] or 0),
-        avg_latency_ms=float(row["avg_latency_ms"] or 0.0),
-        avg_risk_score=float(row["avg_risk_score"] or 0.0),
-        avg_verification_rate=float(row["avg_verification_rate"] or 0.0),
+        total_audits=total,
+        avg_latency_ms=_avg(latencies),
+        avg_risk_score=_avg(confirmed_scores),
+        avg_verification_rate=_avg(rates),
+        legacy_audit_count=legacy,
+        confirmed_audit_count=len(confirmed_scores),
     )

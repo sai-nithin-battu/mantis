@@ -23,13 +23,13 @@ def test_mock_eval_prints_the_comparison_table(tmp_path: Path) -> None:
     verified_line = next(line for line in table.splitlines() if line.startswith("| mantis_verified"))
     raw_cells = [cell.strip() for cell in raw_line.strip("|").split("|")]
     verified_cells = [cell.strip() for cell in verified_line.strip("|").split("|")]
-    # The verifier drops the planted hallucinated citation, so its FPR and
-    # hallucination rate are lower than the raw auditor.
+    # Copied source quotes are not a validated claim, so verified mode keeps
+    # none of them. The planted waiver is not kept either.
     assert raw_cells[4] == "100.0%"
     assert verified_cells[4] == "0.0%"
     assert raw_cells[5] != "0.0%"
     assert verified_cells[5] == "0.0%"
-    assert verified_cells[3] == "100.0%"
+    assert verified_cells[3] == "0.0%"
 
     exit_code = main(["--mock", "--ground-truth", str(ground_truth), "--packs", str(pack_dir)])
     assert exit_code == 0

@@ -25,6 +25,7 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.claims import assess_claim
 from app.schemas import Citation, Discrepancy
 
 # Groq retired llama-3.3-70b-versatile. GPT-OSS 120B is the primary audit model
@@ -39,6 +40,18 @@ _MAX_TAGGED_CHARS = 48_000
 _SEVERITY_WEIGHTS: dict[str, int] = {"high": 40, "medium": 15, "low": 5}
 
 _WHITESPACE = re.compile(r"\s+")
+_PUNCTUATION = str.maketrans(
+    {
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2013": "-",
+        "\u2014": "-",
+        "\u00a0": " ",
+        "\u202f": " ",
+    }
+)
 _JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 
 _CATEGORY_ALIASES: dict[str, str] = {
@@ -281,14 +294,32 @@ def pages_have_text(pages: list[dict[str, Any]]) -> bool:
 
 
 def normalise_text(value: str) -> str:
-    """Case-fold text and collapse every whitespace run to a single space."""
-    return _WHITESPACE.sub(" ", value).casefold().strip()
+    """Case-fold text, straighten punctuation, and collapse whitespace."""
+    cleaned = value.translate(_PUNCTUATION).casefold()
+    return _WHITESPACE.sub(" ", cleaned).strip()
+
+
+def _meaningful_quote(quote: str) -> bool:
+    """Reject a quote too small to identify a clause. Length is not proof.
+
+    A complete invoice line such as ``Invoice total: £27,500.`` has three
+    words and a figure. A token such as ``£900`` does not.
+    """
+    if len(quote) < 20:
+        return False
+    if len(quote.split()) >= 4:
+        return True
+    return any(character.isdigit() for character in quote)
 
 
 def citation_is_supported(citation: Citation, pages: list[dict[str, Any]]) -> bool:
-    """True when the quote is a normalised substring of the cited page."""
+    """True when this quote exists on the named document and page.
+
+    This answers only whether the evidence exists. It does not decide whether
+    the quote supports the finding.
+    """
     needle = normalise_text(citation.quote)
-    if not needle:
+    if not _meaningful_quote(needle):
         return False
     for page in pages:
         if str(page.get("document_name", "")) != citation.document_name:
@@ -299,20 +330,23 @@ def citation_is_supported(citation: Citation, pages: list[dict[str, Any]]) -> bo
             continue
         if page_number != citation.page_number:
             continue
-        haystack = normalise_text(str(page.get("text", "")))
-        if needle in haystack:
+        if needle in normalise_text(str(page.get("text", ""))):
             return True
     return False
 
 
 def calculate_risk_score(discrepancies: list[Discrepancy]) -> int:
-    """Score findings from severity counts and cap the result at 100.
+    """Score confirmed findings only, and cap the result at 100.
 
-    High counts 40, medium counts 15, and low counts 5. Unverified findings
-    still count: a serious claim that could not be tied to a page remains a
-    risk until a reviewer clears it.
+    High counts 40, medium counts 15, and low counts 5. A finding counts only
+    when ``finding_state`` is ``verified``. ``review_confirmed`` is reserved
+    for a later human review and does not count yet.
     """
-    total = sum(_SEVERITY_WEIGHTS[item.severity] for item in discrepancies)
+    total = sum(
+        _SEVERITY_WEIGHTS[item.severity]
+        for item in discrepancies
+        if item.finding_state == "verified"
+    )
     return min(100, total)
 
 
@@ -441,8 +475,10 @@ def verify_discrepancies(
 ) -> tuple[list[Discrepancy], int]:
     """Check every citation and score the findings. No model is called.
 
-    A discrepancy is ``verified`` only when every one of its citations is a
-    normalised substring of the named page. Invalid records are dropped.
+    Citation existence, evidence relevance, and a validated claim are separate.
+    ``verified`` is set only when every quote is on the named page and a closed
+    rule validates the claim. Anything else stays an unconfirmed observation.
+    Invalid records are dropped. Severity is not treated as evidence.
     """
     verified: list[Discrepancy] = []
     for item in raw_discrepancies:
@@ -452,11 +488,32 @@ def verify_discrepancies(
             )
         except ValidationError:
             continue
-        supported = [
-            citation_is_supported(citation, pages) for citation in discrepancy.citations
+        citations = [
+            citation.model_copy(
+                update={"quote_on_page": citation_is_supported(citation, pages)}
+            )
+            for citation in discrepancy.citations
         ]
+        quotes_exist = all(citation.quote_on_page for citation in citations)
+        assessment = assess_claim(discrepancy)
+        validated = quotes_exist and assessment.validated
+        if not quotes_exist:
+            reason = "A cited quote was not found on the named page."
+        elif validated:
+            reason = None
+        else:
+            reason = assessment.review_reason
+        state = "verified" if validated else "unverified"
         verified.append(
-            discrepancy.model_copy(update={"verified": bool(supported) and all(supported)})
+            discrepancy.model_copy(
+                update={
+                    "citations": citations,
+                    "finding_state": state,
+                    "verified": state == "verified",
+                    "impact_confirmed": False,
+                    "review_reason": reason,
+                }
+            )
         )
     return verified, calculate_risk_score(verified)
 
@@ -703,7 +760,8 @@ def verifier_node(state: AuditState) -> dict[str, Any]:
     dropped = len(raw) - len(verified)
     message = (
         f"Verifier: {matched} of {total} citation(s) matched the source pages. "
-        f"Risk score is {risk_score}."
+        f"Rule-checked risk score is {risk_score}. "
+        "That score is not a guarantee of complete audit correctness."
     )
     if dropped:
         message += f" Ignored {dropped} unreadable discrepancy record(s)."

@@ -55,7 +55,7 @@ def test_verifier_node_accepts_real_quotes_and_rejects_hallucinations() -> None:
     real = Discrepancy(
         category="pricing",
         severity="high",
-        summary="The contracted hourly rate is stated in the agreement.",
+        summary=REAL_QUOTE,
         financial_impact="£120 per hour",
         citations=[
             Citation(
@@ -87,7 +87,10 @@ def test_verifier_node_accepts_real_quotes_and_rejects_hallucinations() -> None:
     }
     result = verifier_node(state)
     verified = result["verified_discrepancies"]
-    assert verified[0].verified is True
+    assert verified[0].citations[0].quote_on_page is True
+    assert verified[0].verified is False
+    assert verified[0].finding_state == "unverified"
+    assert verified[1].citations[0].quote_on_page is False
     assert verified[1].verified is False
 
 
@@ -165,7 +168,10 @@ def test_sample_audit_is_persisted_and_visible_in_metrics(client: TestClient) ->
     assert body["status"] == "completed"
     assert "vendor_contract.pdf" in body["documents_analysed"]
     assert body["discrepancies"]
-    assert body["discrepancies"][0]["verified"] is True
+    assert body["discrepancies"][0]["verified"] is False
+    assert body["discrepancies"][0]["finding_state"] == "unverified"
+    assert body["discrepancies"][0]["citations"][0]["quote_on_page"] is True
+    assert body["risk_score"] == 0
     assert body["discrepancies"][0]["citations"][0]["quote"] == REAL_QUOTE
     assert body["citation_verification_rate"] == 1.0
 

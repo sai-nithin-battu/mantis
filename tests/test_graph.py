@@ -20,7 +20,7 @@ from app.graph import (
     run_audit_pipeline,
     verifier_node,
 )
-from app.schemas import Citation, Discrepancy
+from app.schemas import AuditResponse, Citation, Discrepancy
 from app.scope import AuditScope, new_audit_id
 
 
@@ -45,15 +45,18 @@ def _finding(
     page_number: int = 2,
     severity: str = "high",
     category: str = "pricing",
+    summary: str = "Day rate charged: GBP 900.",
+    finding_state: str | None = None,
 ) -> Discrepancy:
     return Discrepancy(
         category=category,  # type: ignore[arg-type]
         severity=severity,  # type: ignore[arg-type]
-        summary="The invoice rate is above the agreed schedule.",
+        summary=summary,
         financial_impact="GBP 150 per day",
         citations=[
             Citation(document_name=document_name, page_number=page_number, quote=quote)
         ],
+        finding_state=finding_state,  # type: ignore[arg-type]
     )
 
 
@@ -94,8 +97,40 @@ def test_router_falls_back_when_the_primary_model_is_missing() -> None:
     assert router.active_model == "openai/gpt-oss-20b"
 
 
-def test_normalise_text_collapses_case_and_whitespace() -> None:
+def test_v1_audit_json_keeps_its_stored_score() -> None:
+    legacy = AuditResponse.model_validate(
+        {
+            "audit_id": "aud_" + "ab" * 6,
+            "status": "completed",
+            "risk_score": 55,
+            "discrepancies": [
+                {
+                    "category": "pricing",
+                    "severity": "high",
+                    "summary": "A v1 finding.",
+                    "citations": [
+                        {
+                            "document_name": "invoice.pdf",
+                            "page_number": 1,
+                            "quote": "Day rate charged: GBP 900.",
+                        }
+                    ],
+                    "verified": False,
+                }
+            ],
+            "latency_ms": 12,
+            "citation_verification_rate": 0.0,
+            "documents_analysed": ["invoice.pdf"],
+            "created_at": "2026-11-28T03:06:40Z",
+        }
+    )
+    assert legacy.scoring_label is None
+    assert legacy.confirmed_risk_score is None
+    assert legacy.risk_score == 55
+    assert legacy.discrepancies[0].finding_state is None
+    assert legacy.discrepancies[0].verified is False
     assert normalise_text("  Day   RATE\ncharged ") == "day rate charged"
+    assert normalise_text("supplier\u2019s rate") == "supplier's rate"
 
 
 def test_citation_matches_only_the_named_page() -> None:
@@ -120,15 +155,21 @@ def test_citation_matches_only_the_named_page() -> None:
 
 def test_risk_score_uses_severity_weights_and_caps_at_100() -> None:
     findings = [
-        _finding(quote="Day rate charged: GBP 900.", severity="high"),
-        _finding(quote="Day rate charged: GBP 900.", severity="medium"),
-        _finding(quote="Day rate charged: GBP 900.", severity="low"),
+        _finding(quote="Day rate charged: GBP 900.", severity="high", finding_state="verified"),
+        _finding(quote="Day rate charged: GBP 900.", severity="medium", finding_state="verified"),
+        _finding(quote="Day rate charged: GBP 900.", severity="low", finding_state="verified"),
     ]
     assert calculate_risk_score(findings[:1]) == 40
     assert calculate_risk_score(findings[1:2]) == 15
     assert calculate_risk_score(findings[2:]) == 5
     assert calculate_risk_score(findings) == 60
     assert calculate_risk_score(findings[:1] * 3) == 100
+    assert calculate_risk_score(
+        [_finding(quote="Day rate charged: GBP 900.", finding_state="unverified")]
+    ) == 0
+    assert calculate_risk_score(
+        [_finding(quote="Day rate charged: GBP 900.", finding_state="review_confirmed")]
+    ) == 0
 
 
 def test_verifier_sets_flag_only_when_every_citation_matches() -> None:
@@ -155,9 +196,46 @@ def test_verifier_sets_flag_only_when_every_citation_matches() -> None:
         PAGES,
         [supported.model_dump(), invented.model_dump(), mixed.model_dump(), {"category": "nope"}],
     )
-    assert [item.verified for item in verified] == [True, False, False]
-    assert score == 40 + 40 + 15
+    assert [item.verified for item in verified] == [False, False, False]
+    assert [item.finding_state for item in verified] == ["unverified", "unverified", "unverified"]
+    assert score == 0
+    assert verified[0].citations[0].quote_on_page is True
+    assert verified[1].citations[0].quote_on_page is False
     assert len(verified) == 3
+
+
+def test_short_unrelated_and_wrong_citations_stay_unverified() -> None:
+    from app.graph import verify_discrepancies
+
+    short = _finding(quote="£900")
+    unrelated = _finding(
+        quote="Customer acceptance is outstanding.",
+        summary="The hourly rate billed is £160.",
+    )
+    wrong_number = _finding(
+        quote="Day rate charged: GBP 900.",
+        summary="Day rate charged: GBP 50.",
+    )
+    wrong_document = _finding(
+        quote="Day rate charged: GBP 900.",
+        document_name="schedule.pdf",
+        summary="Day rate charged: GBP 900.",
+    )
+    wrong_page = _finding(
+        quote="Day rate charged: GBP 900.",
+        page_number=1,
+        summary="Day rate charged: GBP 900.",
+    )
+    checked, score = verify_discrepancies(
+        PAGES,
+        [
+            item.model_dump()
+            for item in (short, unrelated, wrong_number, wrong_document, wrong_page)
+        ],
+    )
+    assert [item.finding_state for item in checked] == ["unverified"] * 5
+    assert score == 0
+    assert all(item.impact_confirmed is False for item in checked)
 
 
 def test_json_fallback_parses_fenced_aliases_and_skips_invalid_items() -> None:
@@ -321,8 +399,8 @@ def test_compiled_graph_order_and_pipeline_events(monkeypatch: pytest.MonkeyPatc
     assert all(set(event) == {"step", "message"} for event in events)
     assert run.state is not None
     assert "GBP 900" in run.state["extracted_facts"]
-    assert run.state["verified_discrepancies"][0].verified is True
-    assert run.state["risk_score"] == 40
+    assert run.state["verified_discrepancies"][0].verified is False
+    assert run.state["risk_score"] == 0
     assert run.state["status_log"][0].startswith("Extractor:")
     assert run.state["status_log"][-1].startswith("Verifier:")
 
@@ -336,5 +414,5 @@ def test_compiled_graph_order_and_pipeline_events(monkeypatch: pytest.MonkeyPatc
             "status_log": [],
         }
     )
-    assert verifier["risk_score"] == 40
-    assert verifier["verified_discrepancies"][0].verified is True
+    assert verifier["risk_score"] == 0
+    assert verifier["verified_discrepancies"][0].verified is False

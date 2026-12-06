@@ -3,7 +3,8 @@
 Two modes are reported for the same labelled packs:
 
 * ``raw_llm`` keeps every auditor finding, including unsupported quotes.
-* ``mantis_verified`` keeps a finding only when every citation is on the named page.
+* ``mantis_verified`` keeps a finding only when a closed rule validates the claim.
+  A copied quotation is not, by itself, a validated claim.
 
 ``--mock`` builds those two outputs locally so CI can check the metrics without
 calling Groq. Without the flag, each pack is run through the audit graph.
@@ -210,7 +211,7 @@ def mock_outputs(
             Discrepancy(
                 category=expected["category"],
                 severity="high",
-                summary=f"Labelled {expected['finding_id']} is present in the pack.",
+                summary=" ".join(str(item["quote"]) for item in expected["evidence"]),
                 financial_impact=None,
                 citations=citations,
             )

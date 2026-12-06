@@ -250,14 +250,14 @@
       meta.className = "mt-2 text-sm text-mute";
       const docs = audit.documents_analysed.join(", ");
       const rate = Math.round(audit.citation_verification_rate * 1000) / 10;
-      meta.textContent = `${docs}. ${audit.latency_ms} ms. ${rate}% of citations verified. ${formatWhen(audit.created_at)}.`;
+      meta.textContent = `${docs}. ${audit.latency_ms} ms. ${rate}% of citations were found on the named page. ${formatWhen(audit.created_at)}.`;
       titleBlock.append(kicker, heading, meta);
 
       const badge = document.createElement("div");
       badge.className = "rounded-2xl border border-line px-4 py-3 text-right";
       const badgeLabel = document.createElement("p");
       badgeLabel.className = "text-xs uppercase tracking-[0.16em] text-mute";
-      badgeLabel.textContent = "Risk score";
+      badgeLabel.textContent = audit.scoring_label === "confirmed" ? "Rule-checked risk" : "v1 risk score";
       const badgeValue = document.createElement("p");
       badgeValue.className = `font-serif text-5xl ${riskClass(audit.risk_score)}`;
       badgeValue.textContent = String(audit.risk_score);
@@ -270,6 +270,18 @@
         note.className = "mt-4 rounded-xl border border-line bg-ink/40 px-4 py-3 text-sm text-mute";
         note.textContent = "Rules-based review was used because GROQ_API_KEY is not set. Citations were still checked against the source pages. Add the key to run GPT-OSS 120B.";
         resultBody.append(note);
+      }
+
+      if (audit.scoring_label !== "confirmed") {
+        const legacyNote = document.createElement("p");
+        legacyNote.className = "mt-4 rounded-xl border border-line bg-ink/40 px-4 py-3 text-sm text-mute";
+        legacyNote.textContent = "This audit was scored with v1 rules. Its stored score is unchanged, and unverified findings may be included in that score.";
+        resultBody.append(legacyNote);
+      } else {
+        const scoreNote = document.createElement("p");
+        scoreNote.className = "mt-4 rounded-xl border border-line bg-ink/40 px-4 py-3 text-sm text-mute";
+        scoreNote.textContent = "This score counts only findings that passed a validation rule. It is not a guarantee that the audit is complete or correct.";
+        resultBody.append(scoreNote);
       }
 
       const alerts = Array.isArray(audit.security_alerts) ? audit.security_alerts : [];
@@ -297,9 +309,40 @@
         return;
       }
 
-      const list = document.createElement("div");
-      list.className = "mt-6 space-y-4";
-      audit.discrepancies.forEach((item) => {
+      const legacy = audit.scoring_label !== "confirmed";
+      const groups = legacy
+        ? [{ title: "", note: "", items: audit.discrepancies }]
+        : [
+            {
+              title: "Validated findings",
+              note: "",
+              items: audit.discrepancies.filter((item) => item.finding_state === "verified"),
+            },
+            {
+              title: "Needs review",
+              note: "These observations were not confirmed by a validation rule. That does not mean they are false. They do not change the rule-checked risk score.",
+              items: audit.discrepancies.filter((item) => item.finding_state !== "verified"),
+            },
+          ];
+      groups.forEach((group) => {
+        if (!group.items.length) {
+          return;
+        }
+        if (group.title) {
+          const heading = document.createElement("h3");
+          heading.className = "mt-6 font-serif text-2xl text-white";
+          heading.textContent = group.title;
+          resultBody.append(heading);
+        }
+        if (group.note) {
+          const note = document.createElement("p");
+          note.className = "mt-2 text-sm text-mute";
+          note.textContent = group.note;
+          resultBody.append(note);
+        }
+        const list = document.createElement("div");
+        list.className = "mt-4 space-y-4";
+        group.items.forEach((item) => {
         const card = document.createElement("article");
         card.className = "rounded-2xl border border-line bg-ink/40 p-4";
         const row = document.createElement("div");
@@ -311,10 +354,15 @@
         category.className = "text-xs uppercase tracking-[0.14em] text-mute";
         category.textContent = categoryLabel[item.category] || item.category;
         const verified = document.createElement("span");
-        verified.className = item.verified
-          ? "rounded-full bg-emerald-950 px-2.5 py-1 text-xs text-moss"
-          : "rounded-full bg-red-950 px-2.5 py-1 text-xs text-red-200";
-        verified.textContent = item.verified ? "Verified" : "Unverified";
+        const needsReview = !legacy && item.finding_state !== "verified";
+        verified.className = needsReview
+          ? "rounded-full bg-amber-950 px-2.5 py-1 text-xs text-amber-100"
+          : item.verified
+            ? "rounded-full bg-emerald-950 px-2.5 py-1 text-xs text-moss"
+            : "rounded-full bg-amber-950 px-2.5 py-1 text-xs text-amber-100";
+        verified.textContent = legacy
+          ? (item.verified ? "Verified" : "Unverified")
+          : (item.finding_state === "verified" ? "Validated" : "Needs review");
         row.append(severity, category, verified);
 
         const summary = document.createElement("p");
@@ -325,7 +373,9 @@
         if (item.financial_impact) {
           const impact = document.createElement("p");
           impact.className = "mt-2 text-sm text-copper";
-          impact.textContent = `Financial impact: ${item.financial_impact}`;
+          impact.textContent = item.impact_confirmed
+            ? `Financial impact: ${item.financial_impact}`
+            : `Reported figure, not a confirmed calculation: ${item.financial_impact}`;
           card.append(impact);
         }
 
@@ -335,8 +385,13 @@
           const badgeRow = document.createElement("p");
           badgeRow.className = "text-xs text-mute";
           const mark = document.createElement("span");
-          mark.className = item.verified ? "text-moss" : "text-red-200";
-          mark.textContent = item.verified ? "Verified citation" : "Unverified citation";
+          const quoteKnown = citation.quote_on_page;
+          mark.className = quoteKnown === false ? "text-copper" : "text-mute";
+          mark.textContent = quoteKnown === true
+            ? "Quote found on the named page"
+            : quoteKnown === false
+              ? "Quote not found on the named page"
+              : "Stored citation";
           badgeRow.append(mark);
           const where = document.createElement("span");
           where.textContent = ` · ${citation.document_name} · page ${citation.page_number}`;
@@ -347,9 +402,16 @@
           quote.append(badgeRow, words);
           card.append(quote);
         });
-        list.append(card);
+          if (!legacy && item.review_reason) {
+            const reason = document.createElement("p");
+            reason.className = "mt-2 text-sm text-mute";
+            reason.textContent = item.review_reason;
+            card.append(reason);
+          }
+          list.append(card);
+        });
+        resultBody.append(list);
       });
-      resultBody.append(list);
     }
 
     function renderHistory(audits) {
@@ -396,7 +458,10 @@
       latency.textContent = `Avg latency ${ms} ms`;
       const pct = Math.round(metrics.avg_verification_rate * 1000) / 10;
       rate.textContent = `Avg verification ${pct}%`;
-      risk.textContent = ` Average risk score ${Math.round(metrics.avg_risk_score)}.`;
+      risk.textContent = ` Average rule-checked risk ${Math.round(metrics.avg_risk_score)}. This is not a guarantee of complete correctness.`;
+      if (metrics.legacy_audit_count) {
+        risk.textContent += ` ${metrics.legacy_audit_count} v1 audit${metrics.legacy_audit_count === 1 ? "" : "s"} excluded.`;
+      }
     }
 
     async function refreshMonitoring() {

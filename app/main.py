@@ -222,6 +222,13 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
             audit_id=scope.audit_id,
             status="completed",
             risk_score=int(state.get("risk_score", 0)),
+            confirmed_risk_score=int(state.get("risk_score", 0)),
+            unconfirmed_count=sum(
+                1
+                for item in discrepancies
+                if getattr(item, "finding_state", None) == "unverified"
+            ),
+            scoring_label="confirmed",
             discrepancies=discrepancies,
             latency_ms=max(0, latency_ms),
             citation_verification_rate=_verification_rate(pages, discrepancies),
