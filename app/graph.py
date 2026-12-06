@@ -640,7 +640,7 @@ def _index_policy_documents(pages: list[dict[str, Any]], state: AuditState) -> s
     scope = _scope_from_state(state)
     if scope is None:
         return "Policy indexing was refused because this request has no server audit id."
-    from app.policy_index import index_policy_pages
+    from app.policy_index import WorkloadLimit, index_policy_pages
 
     grouped: dict[str, list[dict[str, Any]]] = {}
     for page in pages:
@@ -649,6 +649,8 @@ def _index_policy_documents(pages: list[dict[str, Any]], state: AuditState) -> s
         indexed = sum(
             index_policy_pages(name, group, scope) for name, group in grouped.items()
         )
+    except WorkloadLimit:
+        raise
     except Exception as exc:
         return f"Policy indexing failed ({exc.__class__.__name__})."
     return f"Indexed {indexed} policy page(s) for retrieval."

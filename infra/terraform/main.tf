@@ -203,8 +203,10 @@ resource "aws_security_group" "service" {
   description = "Mantis task traffic."
   vpc_id      = var.vpc_id
 
+  # This group is not authentication. Do not apply it. A reachable port still
+  # needs MANTIS_EXPOSURE=network, a token, and HTTPS in front of the process.
   ingress {
-    description = "API and audit desk."
+    description = "API and audit desk. Not an authentication boundary."
     from_port   = 8000
     to_port     = 8000
     protocol    = "tcp"

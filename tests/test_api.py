@@ -36,7 +36,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 def test_health_returns_200(client: TestClient) -> None:
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "mantis"}
+    assert response.json() == {"status": "ok", "service": "mantis", "exposure": "local"}
 
 
 def test_parser_extracts_vendor_contract_and_rejects_corrupt_bytes() -> None:

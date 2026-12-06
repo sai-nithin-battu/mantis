@@ -42,6 +42,7 @@
     body { background: radial-gradient(1200px 500px at 10% -10%, #24352c 0%, #101412 45%); }
     .drop-active { border-color: #e0a15a; background: rgba(224, 161, 90, 0.08); }
     summary::-webkit-details-marker { display: none; }
+    .secret-mask { -webkit-text-security: disc; }
   </style>
 </head>
 <body class="min-h-screen font-sans text-mist antialiased">
@@ -55,7 +56,14 @@
           Every citation is checked against the page it claims to quote.
         </p>
       </div>
-      <p id="mode-pill" class="rounded-full border border-line px-3 py-1 text-xs text-mute">Checking analysis mode…</p>
+      <div class="flex flex-col items-end gap-2">
+        <p id="mode-pill" class="rounded-full border border-line px-3 py-1 text-xs text-mute">Checking analysis mode…</p>
+        <form id="secret-form" class="hidden items-center gap-2">
+          <label class="text-xs text-mute" for="secret-input">Shared secret</label>
+          <input id="secret-input" type="text" name="mantis-session-secret" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" class="secret-mask w-44 rounded-lg border border-line bg-ink px-2 py-1 text-sm text-white" />
+          <button type="submit" class="rounded-lg border border-line px-2 py-1 text-xs text-mist">Use for this tab</button>
+        </form>
+      </div>
     </header>
 
     <section class="mt-6" aria-label="Monitoring metrics">
@@ -484,12 +492,23 @@
       }
     }
 
+    let sessionSecret = "";
+
+    function authHeaders(headers) {
+      const next = headers ? { ...headers } : {};
+      if (sessionSecret) next.Authorization = `Bearer ${sessionSecret}`;
+      return next;
+    }
+
     async function refreshMonitoring() {
       try {
         const [metricsResponse, auditsResponse] = await Promise.all([
-          fetch("/api/metrics"),
-          fetch("/api/audits"),
+          fetch("/api/metrics", { headers: authHeaders() }),
+          fetch("/api/audits", { headers: authHeaders() }),
         ]);
+        if (metricsResponse.status === 401 || auditsResponse.status === 401) {
+          throw new Error("The shared secret was refused.");
+        }
         if (!metricsResponse.ok || !auditsResponse.ok) {
           throw new Error("Monitoring could not be loaded.");
         }
@@ -554,12 +573,12 @@
       if (!selected.length || busy) return;
       const body = new FormData();
       selected.forEach((file) => body.append("files", file, file.name));
-      runAudit(() => fetch("/api/audit", { method: "POST", body }));
+      runAudit(() => fetch("/api/audit", { method: "POST", body, headers: authHeaders() }));
     });
 
     runSample.addEventListener("click", () => {
       if (busy) return;
-      runAudit(() => fetch("/api/audit/sample", { method: "POST" }));
+      runAudit(() => fetch("/api/audit/sample", { method: "POST", headers: authHeaders() }));
     });
 
     fileInput.addEventListener("change", () => {
@@ -584,7 +603,26 @@
     });
 
     modePill.textContent = "Ready";
-    refreshMonitoring();
+    const secretForm = document.querySelector("#secret-form");
+    secretForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      sessionSecret = document.querySelector("#secret-input").value.trim();
+      document.querySelector("#secret-input").value = "";
+      setStatus(sessionSecret ? "The secret is held in this tab only." : "Enter the shared secret.");
+      refreshMonitoring();
+    });
+    fetch("/health")
+      .then((response) => response.json())
+      .then((health) => {
+        if (health.exposure === "network") {
+          secretForm.classList.remove("hidden");
+          secretForm.classList.add("flex");
+          setStatus("Network mode. Enter the shared secret for this tab. It is not saved in the browser.");
+          return;
+        }
+        refreshMonitoring();
+      })
+      .catch(() => setStatus("The audit desk could not reach the server."));
   </script>
 </body>
 </html>

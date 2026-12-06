@@ -20,4 +20,7 @@ USER mantis
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# The launcher defaults to 127.0.0.1. Docker port publishing cannot reach that
+# address. Local mode refuses any other bind. Authenticated network mode may
+# set MANTIS_BIND=0.0.0.0 so the host can publish 127.0.0.1:8000:8000.
+CMD ["python", "-m", "app.serve"]

@@ -75,25 +75,38 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 python scripts/generate_samples.py
-uvicorn app.main:app --host 127.0.0.1 --port 8000
+python -m app.serve
 ```
 
-Open `http://127.0.0.1:8000`. Optional: export `GROQ_API_KEY`, or put it in a `.env` file that is not committed.
+Open `http://127.0.0.1:8000`. The launcher binds to `127.0.0.1` unless `MANTIS_BIND` is set. Local mode refuses any other bind. Optional: export `GROQ_API_KEY`, or put it in a `.env` file that is not committed.
+
+`uvicorn app.main:app --host 0.0.0.0` does not run the launcher. The application cannot see or correct that bind. In local mode an unknown `Host` is still refused, and that check is not a substitute for the launcher.
 
 ### Docker
 
+Docker is not available in this workspace, so the image has not been built or run here. The command below is the supported shape for a later deployment check.
+
+The image runs as a non-root user and starts `python -m app.serve`. The default bind is `127.0.0.1` inside the container, which ordinary port publishing cannot reach. That is intentional for unauthenticated local mode: do not set `MANTIS_BIND=0.0.0.0` while exposure is local. The launcher exits.
+
+For local use of an authenticated container, publish only the host loopback and listen on all container interfaces so Docker can forward the port:
+
 ```bash
-docker build -t mantis .
-docker run --rm -p 8000:8000 -e GROQ_API_KEY mantis
+docker run --rm -p 127.0.0.1:8000:8000 \
+  -e MANTIS_EXPOSURE=network \
+  -e MANTIS_API_TOKEN \
+  -e MANTIS_BIND=0.0.0.0 \
+  mantis
 ```
 
-The image runs as a non-root user and listens on port 8000. Omit `GROQ_API_KEY` to use the rules-based review.
+Generate the token with `secrets.token_urlsafe(32)` and pass it through the environment. Do not put it in the image or the command history if you can avoid it. A public publish (`-p 8000:8000`) needs HTTPS in front as well. A reverse proxy must forward `Authorization`, must not log it, and must be listed in `MANTIS_TRUSTED_PROXIES` before `X-Forwarded-Proto` or `X-Forwarded-Host` is believed. See `docs/ENDPOINT_SECURITY.md`.
+
+Omit `GROQ_API_KEY` to use the rules-based review.
 
 ## API endpoints
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/health` | Liveness. Returns `{"status": "ok", "service": "mantis"}`. |
+| `GET` | `/health` | Liveness. Returns status, service, and exposure. No audit data. |
 | `GET` | `/` | Audit desk. |
 | `POST` | `/api/audit` | Audit one or more uploaded PDFs. Returns `201` and an `AuditResponse`. |
 | `POST` | `/api/audit/sample` | Audit the three PDFs in `sample_docs/`. |
@@ -106,4 +119,4 @@ The image runs as a non-root user and listens on port 8000. Omit `GROQ_API_KEY` 
 PYTHONPATH=. python -m pytest -v
 ```
 
-The sample-audit test mocks the Groq client, so CI does not need an API key.
+The sample-audit test mocks the Groq client, so CI does not need an API key. In network mode every `/api/` route needs `Authorization: Bearer`. See `docs/ENDPOINT_SECURITY.md`.

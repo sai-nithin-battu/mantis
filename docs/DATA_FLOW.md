@@ -68,7 +68,7 @@ flowchart TD
 | A v1 row is read back | The stored score and `verified` flag are shown as v1. They are not passed through the new scorer. |
 | Network mode and an empty token | The process does not start. |
 | Network mode and a wrong token | 401. The body is the same for a wrong token and a missing token. |
-| Local mode, bound to `0.0.0.0` by mistake | The design’s supported command uses `127.0.0.1`. A startup warning names the bind. Local mode still does not invent a token. |
+| Local mode, bound to `0.0.0.0` by mistake | `python -m app.serve` refuses the bind. Direct Uvicorn does not run that check, and the app cannot change that socket. |
 | The PDF asks the model to ignore the policy | The scanner records the phrase if it matches. Retrieval still uses only this audit. The citation check still has to see the quote. The PDF is not an authorisation source. |
 
 ## What is stored

@@ -17,14 +17,30 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+
+from app.access import (
+    assert_configuration,
+    audit_budget_allows,
+    caller_is_authorised,
+    content_length_allows,
+    docs_are_hidden,
+    effective_transport,
+    exposure,
+    host_is_allowed,
+    https_is_required,
+    origin_is_allowed,
+    path_requires_auth,
+    rate_limit_allows,
+)
 
 from app.database import get_metrics, init_db, list_audits, save_audit
 from app.graph import load_project_env, quote_found_on_page, run_audit_pipeline
 from app.money import summarise_financial_total
 from app.logging_config import configure_logging
-from app.parser import extract_pages_from_pdf
+from app.parser import MAX_PAGES, MAX_TOTAL_CHARS, extract_pages_from_pdf
+from app.policy_index import WorkloadLimit
 from app.policy_index import (
     ensure_single_process,
     reap_abandoned_indexes,
@@ -50,13 +66,25 @@ SAMPLE_FILES: tuple[str, ...] = (
 
 MAX_FILES = 8
 MAX_BYTES = 8 * 1024 * 1024
-MAX_PAGES = 40
+MAX_TOTAL_BYTES = 16 * 1024 * 1024
 _AUDIT_SLOTS = asyncio.Semaphore(2)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Prepare the audit store and drop indexes left by a crashed process."""
+    """Prepare the audit store and refuse an unsafe network configuration."""
+    assert_configuration()
+    mode = exposure()
+    if mode == "local":
+        logger.info(
+            "Mantis exposure is local. Callers are not authenticated. "
+            "Bind to 127.0.0.1. Localhost is not an authentication boundary."
+        )
+    else:
+        logger.info(
+            "Mantis exposure is network. A bearer token is required. "
+            "Serve this process only behind HTTPS."
+        )
     init_db()
     ensure_single_process()
     reap_abandoned_indexes()
@@ -70,6 +98,55 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.middleware("http")
+async def guard_requests(request, call_next):  # type: ignore[no-untyped-def]
+    """Apply exposure rules before a route can parse a document or call a model."""
+    path = request.url.path
+    if docs_are_hidden(path):
+        return JSONResponse(status_code=404, content={"detail": "Not found."})
+    scheme, host, origin_netloc = effective_transport(
+        scheme=request.url.scheme,
+        hostname=request.url.hostname,
+        netloc=request.url.netloc,
+        peer=request.client.host if request.client is not None else None,
+        headers=request.headers,
+    )
+    if not host_is_allowed(host):
+        return JSONResponse(status_code=400, content={"detail": "This host is not allowed."})
+    if https_is_required(scheme=scheme, hostname=host):
+        return JSONResponse(status_code=403, content={"detail": "Network mode requires HTTPS."})
+    if not content_length_allows(request.headers.get("content-length")):
+        return JSONResponse(
+            status_code=413,
+            content={"detail": "The request body exceeds the 16 MB limit."},
+        )
+    if path.startswith("/api/"):
+        if not origin_is_allowed(
+            request.headers.get("origin"),
+            scheme=scheme,
+            netloc=origin_netloc,
+            host=host,
+        ):
+            return JSONResponse(status_code=403, content={"detail": "Cross-origin request refused."})
+        if not rate_limit_allows():
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "detail": (
+                        "Too many requests for this process. "
+                        "The limit is in memory and applies to one process only."
+                    )
+                },
+            )
+        if (
+            path_requires_auth(path)
+            and exposure() == "network"
+            and not caller_is_authorised(request.headers)
+        ):
+            return JSONResponse(status_code=401, content={"detail": "Unauthorised."})
+    return await call_next(request)
 
 
 def _analysis_mode() -> str:
@@ -130,16 +207,19 @@ async def _read_uploads(files: list[UploadFile]) -> list[tuple[str, bytes]]:
             detail=f"Upload at most {MAX_FILES} PDFs in one audit.",
         )
     documents: list[tuple[str, bytes]] = []
+    total = 0
     for index, upload in enumerate(files, start=1):
         name = _safe_filename(upload.filename, index)
         if not name.lower().endswith(".pdf"):
             raise HTTPException(status_code=400, detail=f"'{name}' is not a PDF.")
-        payload = await upload.read(MAX_BYTES + 1)
-        if len(payload) > MAX_BYTES:
+        remaining = MAX_TOTAL_BYTES - total
+        payload = await upload.read(min(MAX_BYTES, remaining) + 1)
+        if len(payload) > MAX_BYTES or len(payload) > remaining:
             raise HTTPException(
                 status_code=413,
-                detail=f"'{name}' exceeds the 8 MB limit.",
+                detail=f"'{name}' exceeds the upload limit of 8 MB per file and 16 MB in total.",
             )
+        total += len(payload)
         if not payload.startswith(b"%PDF"):
             raise HTTPException(status_code=400, detail=f"'{name}' is not a readable PDF.")
         documents.append((name, payload))
@@ -147,18 +227,27 @@ async def _read_uploads(files: list[UploadFile]) -> list[tuple[str, bytes]]:
 
 
 def _extract_documents(documents: list[tuple[str, bytes]]) -> list[dict[str, Any]]:
-    """Parse every PDF. A corrupt file becomes a 400, not a server error."""
+    """Parse every PDF. A corrupt file becomes a 400, not a server error.
+
+    Page count is checked before page text is extracted. Character budgets
+    stop the read once the batch is already over the limit.
+    """
     pages: list[dict[str, Any]] = []
+    remaining_pages = MAX_PAGES
+    remaining_chars = MAX_TOTAL_CHARS
     for name, payload in documents:
         try:
-            pages.extend(extract_pages_from_pdf(payload, name))
+            extracted = extract_pages_from_pdf(
+                payload,
+                name,
+                page_budget=remaining_pages,
+                char_budget=remaining_chars,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if len(pages) > MAX_PAGES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"An audit can include at most {MAX_PAGES} pages.",
-        )
+        pages.extend(extracted)
+        remaining_pages -= len(extracted)
+        remaining_chars -= sum(len(str(page.get("text", ""))) for page in extracted)
     return pages
 
 
@@ -184,6 +273,14 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
     success and after failure. This is audit isolation, not user or tenant
     isolation.
     """
+    if not audit_budget_allows():
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                "The local audit budget is exhausted. "
+                "This limit is not the provider's free-tier quota."
+            ),
+        )
     try:
         await asyncio.wait_for(_AUDIT_SLOTS.acquire(), timeout=0.05)
     except TimeoutError as exc:
@@ -193,7 +290,7 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
         ) from exc
     scope = AuditScope(
         new_audit_id(),
-        owner_principal="local",
+        owner_principal="shared-secret" if exposure() == "network" else "local",
         document_names=tuple(name for name, _payload in documents),
     )
     register_inflight(scope)
@@ -201,6 +298,11 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
         pages = _extract_documents(documents)
         try:
             state, latency_ms = await _execute(pages, scope)
+        except WorkloadLimit as exc:
+            raise HTTPException(
+                status_code=413,
+                detail="The policy text is too large to embed in this process.",
+            ) from exc
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except HTTPException:
@@ -260,8 +362,8 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    """Liveness probe."""
-    return {"status": "ok", "service": "mantis"}
+    """Liveness probe. It does not reveal configuration or audit data."""
+    return {"status": "ok", "service": "mantis", "exposure": exposure()}
 
 
 @app.get("/favicon.ico", include_in_schema=False)

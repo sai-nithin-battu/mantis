@@ -31,6 +31,13 @@ _EMBED_MODEL_NAME = "BAAI/bge-small-en-v1.5"
 _EMBED_DIMENSION = 384
 _CHUNK_SIZE = 480
 _CHUNK_OVERLAP = 60
+_MAX_CHUNKS = 80
+_MAX_QUERY_CHARS = 2_000
+_MAX_TOP_K = 5
+
+
+class WorkloadLimit(RuntimeError):
+    """The policy text is larger than this process will embed."""
 
 _embed_model: FastEmbedEmbedding | None = None
 _memory_indexes: dict[str, VectorStoreIndex] = {}
@@ -240,6 +247,30 @@ def _splitter() -> SentenceSplitter:
     return SentenceSplitter(chunk_size=_CHUNK_SIZE, chunk_overlap=_CHUNK_OVERLAP)
 
 
+def _reject_oversized_embedding(documents: list[Document]) -> None:
+    """Stop before FastEmbed when the estimated chunk count is too high.
+
+    This does not cancel an embedding that has already started.
+    """
+    step = max(1, _CHUNK_SIZE - _CHUNK_OVERLAP)
+    estimated = 0
+    for document in documents:
+        text = document.text or ""
+        if not text:
+            continue
+        estimated += max(1, (len(text) + step - 1) // step)
+    if estimated > _MAX_CHUNKS:
+        raise WorkloadLimit("The policy text is too large to embed in this process.")
+
+
+def bounded_retrieval(query: str, top_k: int) -> tuple[str, int]:
+    """Cap the query string and the number of clauses read for one audit."""
+    cleaned = query.strip()[:_MAX_QUERY_CHARS]
+    if top_k < 1:
+        return cleaned, 0
+    return cleaned, min(top_k, _MAX_TOP_K)
+
+
 def _index_in_memory(documents: list[Document], scope: AuditScope) -> int:
     """Chunk policy pages into the index that belongs to this audit id."""
     embed_model = embedding_model()
@@ -357,6 +388,7 @@ def index_policy_pages(doc_name: str, pages: list[dict[str, Any]], scope: AuditS
     documents = _documents(doc_name, pages, scope)
     if not documents:
         return 0
+    _reject_oversized_embedding(documents)
     api_key = _pinecone_api_key()
     if not api_key:
         return _index_in_memory(documents, scope)
@@ -378,7 +410,7 @@ def retrieve_policy_clauses(query: str, scope: AuditScope, top_k: int = 5) -> li
     """
     if not isinstance(scope, AuditScope):
         raise TypeError("Retrieval requires an AuditScope created by the server.")
-    cleaned = query.strip()
+    cleaned, top_k = bounded_retrieval(query, top_k)
     if not cleaned or top_k < 1:
         return []
     api_key = _pinecone_api_key()

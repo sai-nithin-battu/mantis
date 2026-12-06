@@ -12,8 +12,18 @@ warnings.filterwarnings(
 )
 import fitz  # noqa: E402
 
+MAX_PAGES = 40
+MAX_PAGE_CHARS = 80_000
+MAX_TOTAL_CHARS = 200_000
 
-def extract_pages_from_pdf(file_bytes: bytes, filename: str) -> list[dict[str, Any]]:
+
+def extract_pages_from_pdf(
+    file_bytes: bytes,
+    filename: str,
+    *,
+    page_budget: int = MAX_PAGES,
+    char_budget: int = MAX_TOTAL_CHARS,
+) -> list[dict[str, Any]]:
     """Return one text record for each page of a PDF.
 
     Each record has the shape
@@ -48,16 +58,27 @@ def extract_pages_from_pdf(file_bytes: bytes, filename: str) -> list[dict[str, A
             )
         if document.page_count < 1:
             raise ValueError(f"'{filename}' contains no pages to analyse.")
+        if document.page_count > page_budget:
+            raise ValueError(
+                f"'{filename}' exceeds the {page_budget}-page limit for this audit."
+            )
 
         pages: list[dict[str, Any]] = []
+        used_chars = 0
         for index in range(document.page_count):
             page = document.load_page(index)
             extracted = page.get_text("text")
+            text = extracted if isinstance(extracted, str) else ""
+            if len(text) > MAX_PAGE_CHARS or used_chars + len(text) > char_budget:
+                raise ValueError(
+                    f"'{filename}' exceeds the text limit for this audit."
+                )
+            used_chars += len(text)
             pages.append(
                 {
                     "document_name": filename,
                     "page_number": index + 1,
-                    "text": extracted if isinstance(extracted, str) else "",
+                    "text": text,
                 }
             )
         return pages

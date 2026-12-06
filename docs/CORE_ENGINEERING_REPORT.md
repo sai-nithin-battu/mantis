@@ -1,6 +1,6 @@
 # Core engineering report
 
-Phase A is committed locally on `develop/v2.0` as `5b98aae`. Phase B is implemented and tested, and is not committed. Phases C to E have not been started. No live Groq or Pinecone call was made. Additional spend is £0. `main` and the tag `v1.0.0` remain at `d22cd4cc3071baac235c48611629ee747faa997a`. Nothing has been pushed.
+Phases A to C are committed locally on `develop/v2.0`. Phase A is `5b98aae`, Phase B is `44941e5`, and Phase C is `94f92ab`. Phase D is this security work. Phase E has not started. No live Groq or Pinecone call was made. Additional spend is £0. `main` and the tag `v1.0.0` remain at `d22cd4cc3071baac235c48611629ee747faa997a`. Nothing has been pushed.
 
 ## Phase A — audit isolation
 
@@ -69,8 +69,34 @@ The offline reviewer and the verifier both call `calculate`. A late-fee percenta
 
 ### Tests in this session
 
-`PYTHONPATH=. python3 -m pytest -q` on 6 December 2026, after the financial review: **64 passed in 3.53s**. Python 3.12.3. No live Groq or Pinecone call was made. Additional spend is £0. This is not the historical CI result and it is not a new live benchmark.
+`PYTHONPATH=. python3 -m pytest -q` on 6 December 2026, after the financial review: **64 passed in 3.53s**. Python 3.12.3. No live Groq or Pinecone call was made. Additional spend is £0. This is not the historical CI result and it is not a new live benchmark. Phase C is local commit `94f92ab`. The evaluation quote check is local commit `d283e63`.
+
+## Phase D — shared secret for network mode
+
+### Problem
+
+Every route was open. That is acceptable only for one operator on loopback. A published port would let a stranger upload documents, read audit results, and spend the model quota.
+
+### What changed
+
+`MANTIS_EXPOSURE` is `local` or `network`. The default is `local`. Local mode does not check a token. `python -m app.serve` binds to `127.0.0.1` and refuses a public bind in local mode. Direct Uvicorn does not run that check, and the process cannot change a socket it did not open. Localhost is not an authentication boundary.
+
+Network mode also refuses placeholder and low-variety tokens. Length is not entropy. `X-Forwarded-Proto` and `X-Forwarded-Host` are ignored unless the immediate peer is in `MANTIS_TRUSTED_PROXIES`. Uploads stop at 8 MB each and 16 MB in total, before parsing. More than 40 pages is rejected before page text is read. Embedding stops before FastEmbed when the estimated chunk count is over 80. There is no timeout that cancels parsing or an embedding already in progress. Docker is not installed here, so the image was not built. The documented container command uses network mode, `MANTIS_BIND=0.0.0.0`, and a host publish of `127.0.0.1:8000:8000`.
+
+Network mode calls `assert_configuration()` before serving. A missing token, a token shorter than 43 characters, or any other exposure value refuses to start. Callers send `Authorization: Bearer`. The comparison is `hmac.compare_digest` on SHA-256 digests. A missing, wrong, or malformed header gets the same 401 body. The secret is not read from the query string.
+
+The desk stays usable. When `/health` reports `network`, the page shows a masked text field. The value is kept in a variable for that tab and sent as a bearer header. It is not written into the HTML and it is not stored with `localStorage` or `sessionStorage`.
+
+`/docs`, `/redoc`, and `/openapi.json` return 404 in network mode. `/health` stays public and returns status, service, and exposure only. An `Origin` that does not match this host is refused with 403. That check is not authentication. Network mode on a host other than loopback or the test client requires HTTPS.
+
+Uploads over 8 MB and files that are not PDFs are rejected before the pipeline. API routes share an in-memory limit of 30 requests a minute. Two audits can run at once. `MANTIS_MAX_AUDITS` can stop further audits in this process. None of these limits is a provider quota, and none is shared across processes. There is no Redis.
+
+`review_confirmed` has no route. The shared secret is not a reviewer.
+
+### Tests in this session
+
+`PYTHONPATH=. python3 -m pytest -q` on 6 December 2026, after the security review: **74 passed in 3.63s**. Python 3.12.3. `GROQ_API_KEY` and `PINECONE_API_KEY` were unset. No live Groq or Pinecone call was made. Additional spend is £0. This is not the historical CI result.
 
 ## Not started
 
-Network authentication and the richer log fields. Historical `BENCHMARKS.md` was not edited and was not re-run.
+Richer log fields. Historical `BENCHMARKS.md` was not edited and was not re-run.

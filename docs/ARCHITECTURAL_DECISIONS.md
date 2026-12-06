@@ -50,7 +50,7 @@ The earlier file `docs/TECHNOLOGY_DECISIONS.md` said Reject for several tools. T
 
 **Problem:** the API has no caller check, and the Terraform file can expose port 8000.
 
-**Decision:** `local` is the default and has no token. `network` exits on startup without a token of at least 16 characters. Comparison is `hmac.compare_digest` on SHA-256 digests. The desk is a local UI. The token is not placed in JavaScript. The principal is `local` or `shared-secret`.
+**Decision:** `local` is the default and has no token. `network` exits on startup without a token from `secrets.token_urlsafe(32)` (43 characters). Comparison is `hmac.compare_digest` on SHA-256 digests. The desk stays usable: the operator types the secret into a password field, and the page keeps it in memory for that tab. The token is not embedded in the HTML. The principal is `local` or `shared-secret`.
 
 **Options set aside:** a token in every mode including loopback, a token inside `index.html`, user accounts, RBAC, an identity vendor.
 

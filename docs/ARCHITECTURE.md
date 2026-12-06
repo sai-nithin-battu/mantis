@@ -174,13 +174,13 @@ Every route in `app/main.py` is open. That is tolerable for one person bound to 
 
 Local mode does not require a token. The supported bind is `127.0.0.1`. The design does not put a token in the static page.
 
-Network mode refuses to start unless `MANTIS_API_TOKEN` is set and at least 16 characters. A missing token is a failed startup, not an open API. Comparison uses `hmac.compare_digest` on the SHA-256 of the provided value and the SHA-256 of the expected value, so the compare length does not follow the guess. The token is read from the environment or from a file outside the repository with mode `0600`. It is not written into the image, the Terraform files, or git.
+Network mode refuses to start unless `MANTIS_API_TOKEN` is set and at least 43 characters, the length of `secrets.token_urlsafe(32)`. A missing or short token is a failed startup, not an open API. Comparison uses `hmac.compare_digest` on the SHA-256 of the provided value and the SHA-256 of the expected value, so the compare length does not follow the guess. The token is read from the environment. It is not written into the image, the Terraform files, git, the HTML, or the browser's persistent storage.
 
-Protected routes are `POST /api/audit`, `POST /api/audit/sample`, `GET /api/audits`, and `GET /api/metrics`. `GET /health` stays open. `GET /` stays the local desk and is not the network interface. A network client uses the API with `Authorization: Bearer`. Serving the HTML desk on a public host would require putting the token in JavaScript. That is out of the design.
+Protected routes are `POST /api/audit`, `POST /api/audit/sample`, `GET /api/audits`, and `GET /api/metrics`. `GET /health` stays open and returns only status, service, and exposure. In network mode the desk asks for the secret in a password field and keeps it in a variable for that tab. The served HTML does not contain the deployment secret. `/docs`, `/redoc`, and `/openapi.json` return 404 in network mode.
 
-The principal stored on the audit is `local` or `shared-secret`. Listing returns audits for that one principal. There are no roles.
+The principal stored on the audit is `local` or `shared-secret`. The history list is the whole database for this one process. It is not a tenant filter. There are no roles.
 
-Rate limiting stays at two concurrent audits. Network mode adds an in-process limit of 30 requests a minute for the token. It is not shared across machines and it is not Redis.
+Rate limiting stays at two concurrent audits. API routes also count against an in-process limit of 30 requests a minute (`MANTIS_RATE_LIMIT_PER_MINUTE`). It is not shared across machines and it is not Redis. It does not measure a provider quota.
 
 ### What a shared secret is not
 

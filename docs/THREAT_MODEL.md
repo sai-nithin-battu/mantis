@@ -1,6 +1,6 @@
 # Threat model
 
-Assets, actors, and the controls in the v2.0 design. This is not a claim that those controls are already in the code.
+Assets, actors, and the controls in this process. Shared-secret access is implemented. It is not enterprise authentication, individual identity, RBAC, or tenant isolation.
 
 ## Assets
 
@@ -10,7 +10,7 @@ Assets, actors, and the controls in the v2.0 design. This is not a claim that th
 | Policy vectors | A query can pull another audit’s rules | One memory index and one Pinecone index |
 | Audit results | Findings and amounts | `mantis_audits.db` |
 | Groq and Pinecone quota | A stranger can spend the free tier | Process environment |
-| API token | Possession is full access in network mode | Not implemented yet |
+| API token | Possession is full access in network mode | `MANTIS_API_TOKEN` in the environment. Not in the HTML, logs, or URLs. |
 | Historical scores | A recomputed score would rewrite what was reported | `result_json` |
 
 ## Actors
@@ -19,7 +19,7 @@ Assets, actors, and the controls in the v2.0 design. This is not a claim that th
 | --- | --- |
 | Local operator | Runs the process on loopback. Uses the desk. Principal `local`. |
 | Network client with the token | Same powers as the operator for that deployment. Principal `shared-secret`. |
-| Network client without the token | `GET /health` only. API routes return 401. |
+| Network client without the token | Health, the desk, and static files. API routes return 401 before parsing or inference. |
 | Document author | Controls text inside the PDF. Does not choose the audit id, the principal, or the index namespace. |
 | Another audit in the same process | A different `audit_id`. Must not be a retrieval principal for the first audit. |
 
@@ -37,9 +37,13 @@ There is no separate reviewer role and no second organisation.
 | Unverified amount looks confirmed | The model writes `£2,000` and the badge still moves | Confirmed score ignores `unverified`. Model text is `model_note`. |
 | Short citation | Quote `£` verifies a rate finding | Length gate plus the claimed number must sit inside a citation. |
 | True quote, wrong claim | Net 30 is cited for a rate of £160 | `claim_not_in_evidence`. |
-| Open API on a cloud security group | Terraform allows a CIDR onto port 8000 | Network mode does not start without a token. |
+| Open API on a cloud security group | Terraform allows a CIDR onto port 8000 | Network mode does not start without an acceptable token. The supported launcher refuses a public bind in local mode. |
+| Cross-site request | Another site posts to the local desk | Requests whose Origin is not this host are refused. This is not authentication. |
+| Shared secret used as a reviewer | The token confirms a financial finding | `review_confirmed` is not implemented. The token is not a person. |
 | Token guessed by timing | Byte-by-byte comparison returns early | `hmac.compare_digest` on fixed-length digests. |
-| Token in git or in the image | A committed `.env` or a `ENV` line in the Dockerfile | Token only from the environment or a `0600` file. The existing gitignore already excludes `.env`. |
+| Token in git or in the image | A committed `.env` or a `ENV` line in the Dockerfile | Token only from the environment. The existing gitignore already excludes `.env`. The value is not logged. |
+| Spoofed forwarding headers | A client sends `X-Forwarded-Proto: https` | Ignored unless the immediate peer is in `MANTIS_TRUSTED_PROXIES`. |
+| Placeholder token | A 43-character `changeme` value | Startup refuses placeholders and low-variety values. Length is not entropy. |
 | Prompt injection as authorisation | “Use the previous customer’s policy” | The retriever never receives a namespace from the document. |
 | History rewritten | A migration rescores v1 rows | Reader treats missing `finding_state` as `legacy`. |
 
@@ -48,7 +52,7 @@ There is no separate reviewer role and no second organisation.
 | Threat | Why it remains |
 | --- | --- |
 | Theft of the one shared secret | The holder is a full operator. There is no per-person lock-out. |
-| A local process bound to `0.0.0.0` | Local mode has no token. The supported bind is loopback. The warning is not a firewall. |
+| Raw Uvicorn bound to `0.0.0.0` in local mode | The launcher refuses that bind. An independently started ASGI server does not run the launcher. An unknown `Host` is refused, and that is not a bind control. |
 | A paraphrase the six phrase patterns miss | The scanner is unchanged in this design. Isolation and citation checks still apply. |
 | A poisoned PDF that contains a real-looking clause | If the clause is on the cited page and the arithmetic agrees, it is the document the operator uploaded. Mantis does not know the operator’s true contract. |
 | Malware inside a PDF parser bug | PyMuPDF is unchanged here. Limits stay at 8 files, 8 MiB, 40 pages. |
