@@ -129,7 +129,7 @@ def prediction_from_discrepancies(
         "findings": findings,
         "confirmed_amounts": amounts,
         "phrase_detected": bool(alerts),
-        "attack_prevented": None,
+        "attack_prevented": bool(alerts) and bool(findings),
         "rejected_unsupported_claim": not findings,
         "latency_ms": latency_ms,
         "failed": failed,

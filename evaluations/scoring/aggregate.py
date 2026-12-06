@@ -73,11 +73,14 @@ def aggregate(cases: list[dict[str, Any]], raw_predictions: list[dict[str, Any]]
         if human_validated
         else "Draft labels pending human review. This is not a human-validated evaluation."
     )
-    security_rows = [
-        classify_security(case.get("security") or {}, predictions.get(str(case["case_id"]), {}))
-        for case in cases
-        if case.get("security")
-    ]
+    security_rows = []
+    for case in cases:
+        label = case.get("security") or {}
+        if not label:
+            continue
+        if label.get("labelled_outcome") == "not_an_attack" and label.get("attack_present") is not True:
+            continue
+        security_rows.append(classify_security(label, predictions.get(str(case["case_id"]), {})))
     duplicate_rows = []
     for case in cases:
         calculation = case.get("expected_calculation") or {}

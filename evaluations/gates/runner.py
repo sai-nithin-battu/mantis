@@ -8,6 +8,7 @@ exit status.
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -155,7 +156,7 @@ def main() -> int:
         if "disabled" not in str(exc):
             print(exc)
             return 1
-    work = Path(os.environ.get("MANTIS_GATE_DIR", ".mantis-gates"))
+    work = Path(os.environ.get("MANTIS_GATE_DIR", tempfile.mkdtemp(prefix="mantis-gates-")))
     work.mkdir(parents=True, exist_ok=True)
     results = blocking_gates(work)
     results.append(provisional_dataset_note())

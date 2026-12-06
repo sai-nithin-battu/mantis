@@ -187,6 +187,7 @@ def _markdown(report: dict[str, Any]) -> str:
         "- No Groq or Pinecone call was made.",
         "- Historical figures in BENCHMARKS.md are not compared with these figures.",
         "- A filename is indexed as policy only when its name contains \"policy\". The cross-audit sample files do not, so the pipeline does not retrieve them.",
+        "- dev-21-two-invoices states an amount of 400.00 and components of 200.00 + 200.00, while its fields and formula note imply (140.00 - 100.00) * 5 + (190.00 - 100.00) * 5 = 650.00. The calculator follows the fields. This is an unsigned label inconsistency, not a release failure.",
         "",
     ])
     return "\n".join(lines)
