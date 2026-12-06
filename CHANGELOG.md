@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to Mantis are recorded here. The format follows Keep a Changelog, and versions follow semantic versions once they are tagged.
+
+Dates are in UTC.
+
+## Unreleased
+
+Changes on `develop/v2.0` after the v1.0.0 tag. No application behaviour has changed.
+
+- Added `.cursor/rules/mantis-v2-constraints.mdc` with the £0, history, and approval constraints.
+- Added `docs/ZERO_COST_POLICY.md`.
+- Added `docs/UPGRADE_TRACKER.md`.
+- Recorded hybrid retrieval, security scanning, benchmarks, and Terraform as v1.0.0 baseline capabilities to assess, not as new v2.0 work.
+
+## v1.0.0 — 28 November 2026
+
+Tagged locally at `d22cd4cc3071baac235c48611629ee747faa997a`. `main` stays on this commit. The tag has not been pushed.
+
+This version already includes the audit desk, hybrid policy retrieval, the prompt-injection scanner, the benchmark files, and the AWS Terraform files. Those Terraform files have not been applied.
+
+Historical CI evidence, not a local re-run: GitHub Actions run 46203682953 reported `25 passed in 4.77s` on Python 3.11.18.
+
+Historical benchmark report in `BENCHMARKS.md`, not a new measurement: verified precision 80.0%, recall 100.0%, F1 88.9%, false-positive rate 33.3%, hallucinated citation rate 0.0%. Injection resistance was reported at 100% on three adversarial packs. Scale figures for 10, 50, and 100 documents are in that file.

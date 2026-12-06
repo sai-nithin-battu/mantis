@@ -1,0 +1,25 @@
+---
+description: Mandatory constraints for the Mantis v2.0 upgrade
+alwaysApply: true
+---
+
+# Mantis v2.0 constraints
+
+These constraints apply to every session that changes this project.
+
+- Additional project expenditure must stay at £0.
+- Do not use paid APIs, paid cloud resources, subscriptions, or paid trials.
+- Use open-source, locally hosted tools, and existing free-tier services only.
+- Stop a request when a free-tier quota is exhausted. Do not continue on a paid tier.
+- Never automatically fall back to a paid service.
+- Azure deployment files may be prepared. Do not provision Azure or any other cloud resource.
+- Preserve the GitHub repository `sai-nithin-battu/mantis` and its complete history.
+- Preserve working behaviour that is already on `main`.
+- Never fabricate metrics, test results, or implementation claims. If a result was not measured in the current session, say where the recorded figure came from.
+- Test with synthetic financial documents only.
+- Do not add a technology only to lengthen the stack.
+- Do not push, publish a release, or change a live deployment unless the user explicitly approves that action.
+- Before any Git operation that changes repository state (commit, branch, tag, reset, push, or history rewrite), explain the operation and wait for approval.
+- Never discard uncommitted changes, overwrite a tag, force-push, or rewrite history.
+- Keep `main` stable. Do feature work on `develop/v2.0` and on feature branches.
+- Use conventional commit messages and update `CHANGELOG.md` when a change is committed.
