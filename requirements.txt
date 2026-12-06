@@ -7,6 +7,8 @@ langchain-core
 pymupdf
 python-multipart
 python-dotenv
+sqlalchemy>=2
+alembic
 pytest
 httpx
 fpdf2

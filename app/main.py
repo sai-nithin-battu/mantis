@@ -57,6 +57,7 @@ from app.observe import (
     reset_request_id,
 )
 from app.parser import MAX_PAGES, MAX_TOTAL_CHARS, extract_pages_from_pdf
+from app.persistence.routes import router as jobs_router
 from app.policy_index import WorkloadLimit
 from app.policy_index import (
     ensure_single_process,
@@ -115,6 +116,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.include_router(jobs_router)
 
 
 @app.middleware("http")
