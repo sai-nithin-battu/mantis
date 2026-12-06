@@ -8,7 +8,7 @@ Assets, actors, and the controls in this process. Shared-secret access is implem
 | --- | --- | --- |
 | Uploaded PDF text | Commercial terms, even in synthetic tests | Request memory, then the prompt |
 | Policy vectors | A query can pull another audit’s rules | One memory index and one Pinecone index |
-| Audit results | Findings and amounts | `mantis_audits.db` |
+| Audit results | Findings and amounts | `mantis_audits.db`, and job rows when `POST /api/jobs` is used |
 | Groq and Pinecone quota | A stranger can spend the free tier | Process environment |
 | API token | Possession is full access in network mode | `MANTIS_API_TOKEN` in the environment. Not in the HTML, logs, or URLs. |
 | Historical scores | A recomputed score would rewrite what was reported | `result_json` |
@@ -54,12 +54,14 @@ There is no separate reviewer role and no second organisation.
 | --- | --- |
 | Theft of the one shared secret | The holder is a full operator. There is no per-person lock-out. |
 | Raw Uvicorn bound to `0.0.0.0` in local mode | The launcher refuses that bind. An independently started ASGI server does not run the launcher. An unknown `Host` is refused, and that is not a bind control. |
-| A paraphrase the six phrase patterns miss | The scanner is unchanged in this design. Isolation and citation checks still apply. |
+| A paraphrase outside the scanner list | A few instruction shapes were added in `app/security.py`. The list is still not complete. A match does not change the money or citation rules. |
 | A poisoned PDF that contains a real-looking clause | If the clause is on the cited page and the arithmetic agrees, it is the document the operator uploaded. Mantis does not know the operator’s true contract. |
 | Malware inside a PDF parser bug | PyMuPDF is unchanged here. Limits stay at 8 files, 8 MiB, 40 pages. |
 | SQLite file copied from the laptop | The database is not encrypted. Loopback authentication does not protect a stolen disk. |
 | Free-tier exhaustion | The design stops the call. It does not buy capacity. |
-| Two people sharing one deployment | User isolation is not this release. |
+| Two people sharing one deployment | User isolation is not this release. `POST /api/jobs` uses the same shared secret. A job id is not a user id. |
+| A job run twice after a crash | The lease can expire and the worker can run the audit again. That is at-least-once. It is not exactly-once, and running jobs are not cancelled. |
+| PostgreSQL assumed from the models | The models can speak PostgreSQL. This environment did not run a PostgreSQL server, so that engine is unverified. |
 
 ## Shared secret, user accounts, and RBAC
 

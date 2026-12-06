@@ -18,7 +18,7 @@ flowchart LR
   score --> db["SQLite result JSON"]
 ```
 
-Two things in that picture are unsafe. The index is shared by every audit in the process, and in Pinecone by every process using `mantis-policies`. The badge in `app/static/index.html` already says Verified or Unverified, but `calculate_risk_score` in `app/graph.py` still adds 40 points for an unverified high finding.
+The picture above is the v1 shape this upgrade started from. Retrieval is now scoped by audit id, and only a verified finding changes the rule-checked risk score.
 
 ## Target request
 
@@ -290,4 +290,16 @@ The completion log and the JSON formatter gain `audit_id`. A Pinecone fallback l
 
 ## What stays
 
-FastEmbed `BAAI/bge-small-en-v1.5`, the LlamaIndex splitter for policy pages only, the offline reviewer, the six-phrase scanner, the Docker file, the GitHub Actions test job, and the unapplied Terraform files.
+FastEmbed `BAAI/bge-small-en-v1.5`, the LlamaIndex splitter for policy pages only, the offline reviewer, the phrase scanner, the Docker file, the GitHub Actions test job, and the unapplied Terraform files.
+
+## Job store
+
+`POST /api/audit` still parses, runs the graph, and writes the JSON row in `app/database.py`. `POST /api/jobs` only queues. `app/persistence/worker.py` leases one row and runs the same graph off the request. The normalised tables are created by Alembic revision `0001_initial`. SQLite is the tested engine. PostgreSQL is the same models behind `MANTIS_DATABASE_URL` and has not been executed here.
+
+```mermaid
+flowchart LR
+  submit["POST /api/jobs"] --> queue["audit_job queued"]
+  queue --> worker["worker thread"]
+  worker --> graph["existing pipeline"]
+  graph --> tables["stored audit, findings, evidence, calculation"]
+```

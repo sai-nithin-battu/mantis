@@ -18,7 +18,7 @@ DEFINITIONS = {
     "recall": "TP / (TP + FN). Unavailable when the denominator is 0.",
     "f1": "2TP / (2TP + FP + FN). Zero when the denominator is positive and TP is 0. Unavailable when the denominator is 0.",
     "genuine_evidence_acceptance": "Accepted matches of genuine, evidence-supported findings / those findings.",
-    "closed_rule_acceptance": "Accepted matches of findings the current closed rule supports / those findings.",
+    "closed_rule_acceptance": "Accepted findings the current closed rule supports / every such finding, including misses.",
     "closed_rule_coverage": "Genuine findings the current closed rule supports / genuine findings.",
     "false_acceptance_among_accepted_predictions": "Accepted predictions that are not genuine evidence-supported matches / accepted predictions.",
     "false_acceptance_among_invalid_opportunities": "Accepted invalid predictions / invalid predictions presented to the verifier. A missing prediction is not an opportunity.",
