@@ -66,11 +66,11 @@ These already exist on the tagged commit. The next step is assessment, not a fre
 | Branch `develop/v2.0` | Implemented | Created from `d22cd4c`. `main` was not moved. |
 | Upgrade policy, tracker, and changelog | Implemented | This documentation commit. No application code. |
 | Readiness assessment | Implemented | `docs/PRODUCTION_READINESS.md`, `docs/SKILL_GAP_ANALYSIS.md`, `docs/TECHNOLOGY_DECISIONS.md`. No application code. |
-| Per-audit retrieval filter | Planned | P0. Improve `app/policy_index.py`. Do not add a new vector store. |
-| Risk score ignores unverified findings | Planned | P0. Keep the finding visible with `verified=false`. |
-| Caller check before any non-local deploy | Planned | P0. Not required on localhost. |
-| Shared deterministic money helper | Planned | P1. Use the offline rules on the live path too. |
-| Citation minimum length and honest eval notes | Planned | P1. Do not add Ragas, DeepEval, or Promptfoo. |
-| Audit id on JSON logs | Planned | P1. Do not add Langfuse. |
-| Azure files, unapplied | Planned | Optional and later. No cloud spend. |
-| PostgreSQL, pgvector, Redis, Docling, reranker, MCP, LiteLLM, Ollama, n8n | Blocked | Rejected for this upgrade. The reason is in `docs/TECHNOLOGY_DECISIONS.md`. |
+| Per-audit retrieval filter | Designed | ADR 1 in `docs/ARCHITECTURAL_DECISIONS.md`. Not coded. |
+| Confirmed risk score and finding states | Designed | ADR 2. Human promote endpoint waits for a real principal. |
+| Shared secret for network mode | Designed | ADR 3. Local mode stays open on loopback. Not enterprise access control. |
+| Decimal financial calculator | Designed | ADR 4. Model text cannot become the confirmed amount. |
+| Claim-bearing citations and eval layers | Designed | ADR 5. `BENCHMARKS.md` is not rewritten. |
+| Audit id on JSON logs | Designed | ADR 6. |
+| Deferred experiments | Planned | PostgreSQL, local vectors, MCP, broader eval packs, OpenTelemetry, Docker build, Azure files. Isolated, £0, not core imports. See the decisions file. |
+| Docling, reranker, LiteLLM, Ollama, n8n, Presidio, Langfuse, Redis | Planned | Not in the core. An experiment needs a fixture the six ADRs cannot handle. |

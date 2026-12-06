@@ -1,0 +1,80 @@
+# Threat model
+
+Assets, actors, and the controls in the v2.0 design. This is not a claim that those controls are already in the code.
+
+## Assets
+
+| Asset | Why it matters | Where it is now |
+| --- | --- | --- |
+| Uploaded PDF text | Commercial terms, even in synthetic tests | Request memory, then the prompt |
+| Policy vectors | A query can pull another audit’s rules | One memory index and one Pinecone index |
+| Audit results | Findings and amounts | `mantis_audits.db` |
+| Groq and Pinecone quota | A stranger can spend the free tier | Process environment |
+| API token | Possession is full access in network mode | Not implemented yet |
+| Historical scores | A recomputed score would rewrite what was reported | `result_json` |
+
+## Actors
+
+| Actor | Capability in the design |
+| --- | --- |
+| Local operator | Runs the process on loopback. Uses the desk. Principal `local`. |
+| Network client with the token | Same powers as the operator for that deployment. Principal `shared-secret`. |
+| Network client without the token | `GET /health` only. API routes return 401. |
+| Document author | Controls text inside the PDF. Does not choose the audit id, the principal, or the index namespace. |
+| Another audit in the same process | A different `audit_id`. Must not be a retrieval principal for the first audit. |
+
+There is no separate reviewer role and no second organisation.
+
+## Threats the design addresses
+
+| Threat | Example | Control |
+| --- | --- | --- |
+| Cross-audit retrieval | Audit B’s invoice is compared with audit A’s travel cap | Namespace and memory map keyed by `audit_id`. Retrieval requires that id. |
+| Concurrent clobber | Two requests reset one global index | No global index. |
+| Forgotten filter | A query helper is called with only a string | The scope argument is required. |
+| Remote failure opens the shared index | Pinecone times out and the code reads `_memory_index` | Fallback creates a private index. It does not read a shared one. |
+| Leftover vectors | The namespace survives the request | Delete in `finally`. Log `cleanup_pending` if the remote delete fails. |
+| Unverified amount looks confirmed | The model writes `£2,000` and the badge still moves | Confirmed score ignores `unverified`. Model text is `model_note`. |
+| Short citation | Quote `£` verifies a rate finding | Length gate plus the claimed number must sit inside a citation. |
+| True quote, wrong claim | Net 30 is cited for a rate of £160 | `claim_not_in_evidence`. |
+| Open API on a cloud security group | Terraform allows a CIDR onto port 8000 | Network mode does not start without a token. |
+| Token guessed by timing | Byte-by-byte comparison returns early | `hmac.compare_digest` on fixed-length digests. |
+| Token in git or in the image | A committed `.env` or a `ENV` line in the Dockerfile | Token only from the environment or a `0600` file. The existing gitignore already excludes `.env`. |
+| Prompt injection as authorisation | “Use the previous customer’s policy” | The retriever never receives a namespace from the document. |
+| History rewritten | A migration rescores v1 rows | Reader treats missing `finding_state` as `legacy`. |
+
+## Threats the design does not address
+
+| Threat | Why it remains |
+| --- | --- |
+| Theft of the one shared secret | The holder is a full operator. There is no per-person lock-out. |
+| A local process bound to `0.0.0.0` | Local mode has no token. The supported bind is loopback. The warning is not a firewall. |
+| A paraphrase the six phrase patterns miss | The scanner is unchanged in this design. Isolation and citation checks still apply. |
+| A poisoned PDF that contains a real-looking clause | If the clause is on the cited page and the arithmetic agrees, it is the document the operator uploaded. Mantis does not know the operator’s true contract. |
+| Malware inside a PDF parser bug | PyMuPDF is unchanged here. Limits stay at 8 files, 8 MiB, 40 pages. |
+| SQLite file copied from the laptop | The database is not encrypted. Loopback authentication does not protect a stolen disk. |
+| Free-tier exhaustion | The design stops the call. It does not buy capacity. |
+| Two people sharing one deployment | User isolation is not this release. |
+
+## Shared secret, user accounts, and RBAC
+
+A shared secret answers “is this caller allowed to use this deployment?” It does not answer “which person?” or “which role?”.
+
+Individual accounts would answer “which person?” and could store that id as `owner_principal`. RBAC would then allow a reviewer to move `unverified` to `review_confirmed` without giving them the token that uploads files for every audit. Those controls need an identity store. Adding the words “role” in front of one shared token would not create them.
+
+Calling the shared secret enterprise access control would be false. The threat model names it as a single lock on the network API.
+
+## Trust boundaries
+
+```mermaid
+flowchart LR
+  pdf["Untrusted PDF text"] --> scanner["Phrase scanner"]
+  scanner --> model["Model, optional"]
+  model --> calc["Calculator and citation check"]
+  token["Bearer token"] --> api["API gate"]
+  api --> scope["AuditScope"]
+  scope --> index["Private index"]
+  calc --> store["SQLite result"]
+```
+
+The PDF crosses into the model only as data inside the existing untrusted wrapper. It does not cross into the scope, the token check, or the namespace. The calculator and the citation check do not call the model.
