@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.graph import citation_is_supported, run_audit_pipeline, verify_discrepancies
+from app.graph import quote_found_on_page, run_audit_pipeline, verify_discrepancies
 from app.parser import extract_pages_from_pdf
 from app.schemas import Citation, Discrepancy
 from app.scope import AuditScope, new_audit_id
@@ -168,7 +168,7 @@ def _score_one(
     for item in predictions:
         for citation in item.citations:
             score.citations += 1
-            if not citation_is_supported(citation, pages):
+            if not quote_found_on_page(citation, pages):
                 score.hallucinated_citations += 1
     return score
 
