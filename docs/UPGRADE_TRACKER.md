@@ -2,7 +2,7 @@
 
 Status values: **Planned**, **In Progress**, **Implemented**, **Tested**, **Blocked**.
 
-`main` stays at the v1.0.0 commit. v2.0 work is on `develop/v2.0`. Phase A is local commit `5b98aae`. Phase B is local commit `44941e5`. Phase C is local commit `94f92ab` (`feat: calculate monetary impact with Decimal`). The evaluation quote check is `d283e63`. Phase D is local commit `6831aec`. Phase E is local commit `9a2c791` (`feat: record structured audit logs`). The v2 evaluation design is the commit `docs: define layered AI evaluation architecture`. The synthetic dataset is an unsigned draft. The scorer is not implemented. The £0 policy in `docs/ZERO_COST_POLICY.md` still applies. Nothing has been pushed.
+`main` stays at the v1.0.0 commit. v2.0 work is on `develop/v2.0`. Phase A is local commit `5b98aae`. Phase B is local commit `44941e5`. Phase C is local commit `94f92ab` (`feat: calculate monetary impact with Decimal`). The evaluation quote check is `d283e63`. Phase D is local commit `6831aec`. Phase E is local commit `9a2c791` (`feat: record structured audit logs`). The v2 evaluation design is the commit `docs: define layered AI evaluation architecture`. The unsigned dataset is `7d8f208`. The scorer is `a9c315f`. Offline and mocked modes and the blocking gates are `8e04e90`. The provisional development report is in `docs/evaluations/`. The £0 policy in `docs/ZERO_COST_POLICY.md` still applies. Nothing has been pushed.
 
 ## Repository baseline
 
@@ -73,6 +73,8 @@ These already exist on the tagged commit. The next step is assessment, not a fre
 | Decimal financial calculator | Implemented | Phase C. `Decimal`, `ROUND_HALF_UP`, GBP only. A VAT figure and a zero difference are not losses. Overlapping rules withhold the total. Not pushed. |
 | Audit id on JSON logs | Implemented | Local commit `9a2c791`. JSON to stderr, server request id separate from a client correlation id, stage durations, v2 nearest-rank percentiles, provider usage when reported. No Langfuse or OpenTelemetry. See `docs/OPERATIONS_RUNBOOK.md`. |
 | v2 evaluation design | Designed | Documentation commit. Legitimate acceptance and false acceptance are both defined. Historical `BENCHMARKS.md` is unchanged. See `docs/EVALUATION_ARCHITECTURE.md`. |
-| v2 synthetic dataset `v2-eval-0` | Draft | 24 development and 24 held-out cases. Labels are `pending_human_review`. Outcome fields are separate. The held-out split is paired synthetic data, not an external benchmark. Not scored. |
+| v2 synthetic dataset `v2-eval-0` | Draft | Commit `7d8f208`. 24 development and 24 held-out cases. 48 cases and 20 findings. Labels are `pending_human_review`. The held-out split is paired synthetic data, not an external benchmark. |
+| v2 custom scorer | Implemented | Commit `a9c315f`. Count-based F1, two false-acceptance denominators, and maximum-cardinality matching. Held-out was not run. The commit does not sign the labels. |
+| Development evaluation | Provisional | Commits `8e04e90` and `193c481`, plus the report under `docs/evaluations/`. Rules reviewer, not LLM accuracy. Labels remain `pending_human_review`. Live mode stays disabled. |
 | Deferred experiments | Planned | PostgreSQL, local vectors, MCP, broader eval packs, OpenTelemetry, Docker build, Azure files. Isolated, £0, not core imports. See the decisions file. |
 | Docling, reranker, LiteLLM, Ollama, n8n, Presidio, Langfuse, Redis | Planned | Not in the core. An experiment needs a fixture the six ADRs cannot handle. |

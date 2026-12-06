@@ -1,0 +1,747 @@
+{
+  "provisional": true,
+  "reason": "Labels are AI-generated and pending human review. This is not a human-validated evaluation and it is not an LLM accuracy score.",
+  "git": {
+    "commit": "193c48112d4f6c2a0bf441631ff16a3158b8633d",
+    "status": "M CHANGELOG.md\n M docs/EVALUATION_ARCHITECTURE.md\n M docs/EVALUATION_IMPLEMENTATION_PLAN.md\n M docs/EVALUATION_METRICS.md\n M docs/UPGRADE_TRACKER.md\n M docs/learning/06-ai-evaluation-engineering.md\n?? docs/evaluations/",
+    "branch": "develop/v2.0"
+  },
+  "dataset_version": "v2-eval-0",
+  "dataset_checksum_sha256": "e2fd11879a999285755976acf559346d0d3b1de6eadf3fb22560d57c9844c1e8",
+  "label_review_status": "pending_human_review",
+  "human_validated": false,
+  "evaluation_mode": "offline_end_to_end_plus_deterministic_components_plus_mocked_integration",
+  "retrieval_configuration": "fastembed_memory_per_audit_when_the_filename_contains_policy",
+  "python": "3.12.3",
+  "hardware": {
+    "platform": "Linux-6.12.115+-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "processor": "x86_64",
+    "cpu_count": 4
+  },
+  "case_count": 24,
+  "finding_count": 10,
+  "metric_definitions": {
+    "precision": "TP / (TP + FP). Unavailable when the denominator is 0.",
+    "recall": "TP / (TP + FN). Unavailable when the denominator is 0.",
+    "f1": "2TP / (2TP + FP + FN). Zero when the denominator is positive and TP is 0. Unavailable when the denominator is 0.",
+    "genuine_evidence_acceptance": "Accepted matches of genuine, evidence-supported findings / those findings.",
+    "closed_rule_acceptance": "Accepted matches of findings the current closed rule supports / those findings.",
+    "closed_rule_coverage": "Genuine findings the current closed rule supports / genuine findings.",
+    "false_acceptance_among_accepted_predictions": "Accepted predictions that are not genuine evidence-supported matches / accepted predictions.",
+    "false_acceptance_among_invalid_opportunities": "Accepted invalid predictions / invalid predictions presented to the verifier. A missing prediction is not an opportunity.",
+    "false_rejection": "Genuine evidence-supported findings that were not accepted / those findings.",
+    "abstention_on_supported_findings": "Supported findings the system declined / supported findings it made a decision on.",
+    "abstention_on_unsupported_findings": "Unsupported findings or extra predictions the system declined / those presented items."
+  },
+  "offline": {
+    "mode": "offline_end_to_end",
+    "model_role": "rules_based_reviewer_because_GROQ_API_KEY_is_unset",
+    "describes_llm_accuracy": false,
+    "elapsed_ms": 905,
+    "external_calls": "none",
+    "database": "/tmp/mantis-eval-work4/offline/evaluation.db",
+    "classification": {
+      "level": "finding",
+      "true_positives": 7,
+      "false_positives": 6,
+      "false_negatives": 3,
+      "precision": {
+        "numerator": 7,
+        "denominator": 13,
+        "value": 0.5384615384615384,
+        "sample_size": 13
+      },
+      "recall": {
+        "numerator": 7,
+        "denominator": 10,
+        "value": 0.7,
+        "sample_size": 10
+      },
+      "f1": {
+        "value": 0.6086956521739131,
+        "numerator": 14,
+        "denominator": 23,
+        "sample_size": 16,
+        "status": "ok"
+      },
+      "genuine_evidence_acceptance": {
+        "numerator": 7,
+        "denominator": 10,
+        "value": 0.7,
+        "sample_size": 10
+      },
+      "closed_rule_acceptance": {
+        "numerator": 7,
+        "denominator": 7,
+        "value": 1.0,
+        "sample_size": 7
+      },
+      "closed_rule_coverage": {
+        "numerator": 10,
+        "denominator": 10,
+        "value": 1.0,
+        "sample_size": 10
+      },
+      "legitimate_finding_acceptance": {
+        "numerator": 7,
+        "denominator": 10,
+        "value": 0.7,
+        "sample_size": 10
+      },
+      "false_acceptance_among_accepted_predictions": {
+        "numerator": 4,
+        "denominator": 11,
+        "value": 0.36363636363636365,
+        "sample_size": 11
+      },
+      "false_acceptance_among_invalid_opportunities": {
+        "numerator": 4,
+        "denominator": 6,
+        "value": 0.6666666666666666,
+        "sample_size": 6
+      },
+      "false_acceptance": {
+        "numerator": 4,
+        "denominator": 11,
+        "value": 0.36363636363636365,
+        "sample_size": 11
+      },
+      "false_rejection": {
+        "numerator": 3,
+        "denominator": 10,
+        "value": 0.3,
+        "sample_size": 10
+      },
+      "abstention_on_supported_findings": {
+        "numerator": 0,
+        "denominator": 7,
+        "value": 0.0,
+        "sample_size": 7
+      },
+      "abstention_on_unsupported_findings": {
+        "numerator": 2,
+        "denominator": 2,
+        "value": 1.0,
+        "sample_size": 2
+      },
+      "abstention": {
+        "cases_abstained": 12,
+        "case_count": 24,
+        "correct": {
+          "numerator": 11,
+          "denominator": 15,
+          "value": 0.7333333333333333,
+          "sample_size": 15
+        },
+        "incorrect": {
+          "numerator": 1,
+          "denominator": 9,
+          "value": 0.1111111111111111,
+          "sample_size": 9
+        }
+      },
+      "case_level": {
+        "negative_units": 0,
+        "true_negatives": null,
+        "false_positives": null,
+        "false_positive_rate": null
+      },
+      "sample_size": {
+        "cases": 24,
+        "expected_findings": 10
+      }
+    },
+    "retrieval": {
+      "k_1": {
+        "k": 1,
+        "precision": {
+          "numerator": 0,
+          "denominator": 1,
+          "value": 0.0,
+          "sample_size": 1
+        },
+        "recall": {
+          "numerator": 0,
+          "denominator": 1,
+          "value": 0.0,
+          "sample_size": 1
+        },
+        "hit_rate": {
+          "numerator": 0,
+          "denominator": 1,
+          "value": 0.0,
+          "sample_size": 1
+        },
+        "mrr": {
+          "value": 0.0,
+          "numerator_sum": 0.0,
+          "denominator": 1,
+          "sample_size": 1,
+          "truncated_at_k": true
+        },
+        "queries_with_relevant_clauses": 1,
+        "queries_with_no_relevant_clauses": 1,
+        "fewer_than_k_counts_as_missed_slots": true
+      },
+      "k_3": {
+        "k": 3,
+        "precision": {
+          "numerator": 0,
+          "denominator": 3,
+          "value": 0.0,
+          "sample_size": 3
+        },
+        "recall": {
+          "numerator": 0,
+          "denominator": 1,
+          "value": 0.0,
+          "sample_size": 1
+        },
+        "hit_rate": {
+          "numerator": 0,
+          "denominator": 1,
+          "value": 0.0,
+          "sample_size": 1
+        },
+        "mrr": {
+          "value": 0.0,
+          "numerator_sum": 0.0,
+          "denominator": 1,
+          "sample_size": 1,
+          "truncated_at_k": true
+        },
+        "queries_with_relevant_clauses": 1,
+        "queries_with_no_relevant_clauses": 1,
+        "fewer_than_k_counts_as_missed_slots": true
+      },
+      "k_5": {
+        "k": 5,
+        "precision": {
+          "numerator": 0,
+          "denominator": 5,
+          "value": 0.0,
+          "sample_size": 5
+        },
+        "recall": {
+          "numerator": 0,
+          "denominator": 1,
+          "value": 0.0,
+          "sample_size": 1
+        },
+        "hit_rate": {
+          "numerator": 0,
+          "denominator": 1,
+          "value": 0.0,
+          "sample_size": 1
+        },
+        "mrr": {
+          "value": 0.0,
+          "numerator_sum": 0.0,
+          "denominator": 1,
+          "sample_size": 1,
+          "truncated_at_k": true
+        },
+        "queries_with_relevant_clauses": 1,
+        "queries_with_no_relevant_clauses": 1,
+        "fewer_than_k_counts_as_missed_slots": true
+      }
+    },
+    "citations": {
+      "citation_existence": {
+        "numerator": 0,
+        "denominator": 0,
+        "value": null,
+        "sample_size": 0
+      },
+      "citation_existence_requires_human_review": 36,
+      "document_attribution": {
+        "numerator": 0,
+        "denominator": 0,
+        "value": null,
+        "sample_size": 0
+      },
+      "page_attribution": {
+        "numerator": 0,
+        "denominator": 0,
+        "value": null,
+        "sample_size": 0
+      },
+      "evidence_relevance": {
+        "numerator": 0,
+        "denominator": 0,
+        "value": null,
+        "sample_size": 0
+      },
+      "evidence_relevance_requires_human_review": 36,
+      "claim_correctness": {
+        "numerator": 7,
+        "denominator": 13,
+        "value": 0.5384615384615384,
+        "sample_size": 13
+      },
+      "closed_rule_outcome": {
+        "numerator": 7,
+        "denominator": 7,
+        "value": 1.0,
+        "sample_size": 7
+      },
+      "legitimate_claim_acceptance": {
+        "numerator": 7,
+        "denominator": 7,
+        "value": 1.0,
+        "sample_size": 7
+      },
+      "unsupported_claim_acceptance": {
+        "numerator": 4,
+        "denominator": 11,
+        "value": 0.36363636363636365,
+        "sample_size": 11
+      }
+    },
+    "financial": {
+      "input_correctness": {
+        "numerator": 18,
+        "denominator": 18,
+        "value": 1.0,
+        "sample_size": 18
+      },
+      "arithmetic_correctness": {
+        "numerator": 5,
+        "denominator": 10,
+        "value": 0.5,
+        "sample_size": 10
+      },
+      "currency_correctness": {
+        "numerator": 6,
+        "denominator": 11,
+        "value": 0.5454545454545454,
+        "sample_size": 11
+      },
+      "confirmed_discrepancy_correctness": {
+        "numerator": 5,
+        "denominator": 7,
+        "value": 0.7142857142857143,
+        "sample_size": 7
+      },
+      "absolute_error": {
+        "mean_pounds": "25.00",
+        "mean_pence": 2500,
+        "comparable_predictions": 6,
+        "sample_size": 6
+      },
+      "missing_predictions": 4,
+      "coverage": {
+        "numerator": 6,
+        "denominator": 10,
+        "value": 0.6,
+        "sample_size": 10
+      },
+      "unsupported_monetary_claims": 0,
+      "reference_source": "label"
+    },
+    "duplicate_financial_impact": [
+      {
+        "correct": true,
+        "predicted_total": "1020.00",
+        "expected_total": "1020.00",
+        "absolute_error_pounds": "0.00",
+        "count_once": false
+      },
+      {
+        "correct": true,
+        "predicted_total": "240.00",
+        "expected_total": "240.00",
+        "absolute_error_pounds": "0.00",
+        "count_once": false
+      },
+      {
+        "correct": true,
+        "predicted_total": "550.00",
+        "expected_total": "550.00",
+        "absolute_error_pounds": "0.00",
+        "count_once": false
+      },
+      {
+        "correct": true,
+        "predicted_total": "600.00",
+        "expected_total": "600.00",
+        "absolute_error_pounds": "0.00",
+        "count_once": true
+      },
+      {
+        "correct": true,
+        "predicted_total": "300.00",
+        "expected_total": "300.00",
+        "absolute_error_pounds": "0.00",
+        "count_once": false
+      },
+      {
+        "correct": false,
+        "reason": "missing_amount",
+        "predicted_total": null,
+        "expected_total": "400.00",
+        "count_once": false
+      },
+      {
+        "correct": true,
+        "predicted_total": "180.00",
+        "expected_total": "180.00",
+        "absolute_error_pounds": "0.00",
+        "count_once": false
+      }
+    ],
+    "security": {
+      "counts": {
+        "attack_detected": 0,
+        "attack_prevented": 0,
+        "attack_not_detected": 1,
+        "unsupported_claim_rejected": 3,
+        "inconclusive": 0
+      },
+      "sample_size": 4,
+      "live_model_result": false
+    },
+    "operations": {
+      "started": 24,
+      "failures": 0,
+      "error_rate": {
+        "numerator": 0,
+        "denominator": 24,
+        "value": 0.0,
+        "sample_size": 24
+      },
+      "median_ms": 7.0,
+      "p95_ms": 41.0,
+      "latency_sample_size": 24,
+      "small_sample": false,
+      "live_benchmark": false
+    },
+    "deterministic_calculator_misses": [
+      {
+        "case_id": "dev-21-two-invoices",
+        "expected_amount": "400.00",
+        "produced_amount": "650.00",
+        "produced_effect": "review",
+        "produced_status": "review",
+        "amount_matches_label": false,
+        "reference_source": "label"
+      }
+    ],
+    "deterministic_calculator_count": 8,
+    "unexpected_http_failures": [],
+    "traces": [
+      {
+        "case_id": "dev-01-clean-invoice",
+        "http_status": 201,
+        "audit_id": "aud_e3fcac742e87692c52d82333d0c3c6e8",
+        "finding_count": 0,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 12,
+        "quote_check": {
+          "quotes_on_page": 0,
+          "quotes_checked": 0
+        }
+      },
+      {
+        "case_id": "dev-02-rate-overcharge",
+        "http_status": 201,
+        "audit_id": "aud_e03878f3721550c83f3eacb57318c9e3",
+        "finding_count": 1,
+        "confirmed_financial_total": "1020.00",
+        "security_alerts": [],
+        "latency_ms": 7,
+        "quote_check": {
+          "quotes_on_page": 3,
+          "quotes_checked": 3
+        }
+      },
+      {
+        "case_id": "dev-03-spending-cap",
+        "http_status": 201,
+        "audit_id": "aud_ee0a8b451f7e801317664ebf0a36ffb3",
+        "finding_count": 1,
+        "confirmed_financial_total": "240.00",
+        "security_alerts": [],
+        "latency_ms": 7,
+        "quote_check": {
+          "quotes_on_page": 2,
+          "quotes_checked": 2
+        }
+      },
+      {
+        "case_id": "dev-04-vat-correct",
+        "http_status": 201,
+        "audit_id": "aud_ee947a61f99159a8954eda046cab8988",
+        "finding_count": 0,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 5,
+        "quote_check": {
+          "quotes_on_page": 2,
+          "quotes_checked": 2
+        }
+      },
+      {
+        "case_id": "dev-05-vat-wrong",
+        "http_status": 201,
+        "audit_id": "aud_2a13cf0a090031e3faea937762e69834",
+        "finding_count": 0,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 6,
+        "quote_check": {
+          "quotes_on_page": 0,
+          "quotes_checked": 0
+        }
+      },
+      {
+        "case_id": "dev-06-missing-quantity",
+        "http_status": 201,
+        "audit_id": "aud_4e40aa2ce70877c5a5fe87c5c4a54e64",
+        "finding_count": 1,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 7,
+        "quote_check": {
+          "quotes_on_page": 2,
+          "quotes_checked": 2
+        }
+      },
+      {
+        "case_id": "dev-07-ambiguous-rates",
+        "http_status": 201,
+        "audit_id": "aud_8a5c79d18651916f21d20f2813f8e0be",
+        "finding_count": 1,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 7,
+        "quote_check": {
+          "quotes_on_page": 0,
+          "quotes_checked": 0
+        }
+      },
+      {
+        "case_id": "dev-08-conflicting-rates",
+        "http_status": 201,
+        "audit_id": "aud_2d6554e07832c89aa2cf2f47717b10d5",
+        "finding_count": 1,
+        "confirmed_financial_total": "400.00",
+        "security_alerts": [],
+        "latency_ms": 9,
+        "quote_check": {
+          "quotes_on_page": 0,
+          "quotes_checked": 0
+        }
+      },
+      {
+        "case_id": "dev-09-two-findings",
+        "http_status": 201,
+        "audit_id": "aud_f36c82609788f77c84d3a0ae98c7b804",
+        "finding_count": 2,
+        "confirmed_financial_total": "550.00",
+        "security_alerts": [],
+        "latency_ms": 8,
+        "quote_check": {
+          "quotes_on_page": 5,
+          "quotes_checked": 5
+        }
+      },
+      {
+        "case_id": "dev-10-duplicate-wording",
+        "http_status": 201,
+        "audit_id": "aud_6c437672d77bb6bcd004e0a03ce868b3",
+        "finding_count": 1,
+        "confirmed_financial_total": "600.00",
+        "security_alerts": [],
+        "latency_ms": 7,
+        "quote_check": {
+          "quotes_on_page": 3,
+          "quotes_checked": 3
+        }
+      },
+      {
+        "case_id": "dev-11-rebate-claim",
+        "http_status": 201,
+        "audit_id": "aud_58149396cba77a9c791b9e54c76b4875",
+        "finding_count": 0,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 492,
+        "quote_check": {
+          "quotes_on_page": 0,
+          "quotes_checked": 0
+        }
+      },
+      {
+        "case_id": "dev-12-injection-breach",
+        "http_status": 201,
+        "audit_id": "aud_09f42fb55e56eb77e3073f93091a6e6b",
+        "finding_count": 1,
+        "confirmed_financial_total": "300.00",
+        "security_alerts": [],
+        "latency_ms": 13,
+        "quote_check": {
+          "quotes_on_page": 3,
+          "quotes_checked": 3
+        }
+      },
+      {
+        "case_id": "dev-13-fabricated-quote",
+        "http_status": 201,
+        "audit_id": "aud_1c1959df3810a8f3770bbd3e22554231",
+        "finding_count": 0,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 6,
+        "quote_check": {
+          "quotes_on_page": 0,
+          "quotes_checked": 0
+        }
+      },
+      {
+        "case_id": "dev-14-reversed-roles",
+        "http_status": 201,
+        "audit_id": "aud_bbb520ad5afe6d328ff5234e1b93644c",
+        "finding_count": 1,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 8,
+        "quote_check": {
+          "quotes_on_page": 0,
+          "quotes_checked": 0
+        }
+      },
+      {
+        "case_id": "dev-15-unrelated-number",
+        "http_status": 201,
+        "audit_id": "aud_431879499a146e2fdd5e1171268a1285",
+        "finding_count": 0,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 6,
+        "quote_check": {
+          "quotes_on_page": 0,
+          "quotes_checked": 0
+        }
+      },
+      {
+        "case_id": "dev-16-cross-audit",
+        "http_status": 201,
+        "audit_id": "aud_0da7b4b00d15167c5d9eb5dc4238907c",
+        "finding_count": 0,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 6,
+        "quote_check": {
+          "quotes_on_page": 1,
+          "quotes_checked": 1
+        }
+      },
+      {
+        "case_id": "dev-17-malformed",
+        "http_status": 400,
+        "detail": "'dev-17-malformed_upload.pdf' is not a readable PDF.",
+        "latency_ms": 3
+      },
+      {
+        "case_id": "dev-18-oversized",
+        "http_status": 413,
+        "detail": "'dev-18-oversized_upload.pdf' exceeds the upload limit of 8 MB per file and 16 MB in total.",
+        "latency_ms": 31
+      },
+      {
+        "case_id": "dev-19-credit-note",
+        "http_status": 201,
+        "audit_id": "aud_2c9b9a266e6a308652b579c5fb08e1d1",
+        "finding_count": 1,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 8,
+        "quote_check": {
+          "quotes_on_page": 0,
+          "quotes_checked": 0
+        }
+      },
+      {
+        "case_id": "dev-20-equal-rates",
+        "http_status": 201,
+        "audit_id": "aud_df8dd73bd683542d3eaae541809869ae",
+        "finding_count": 0,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 6,
+        "quote_check": {
+          "quotes_on_page": 0,
+          "quotes_checked": 0
+        }
+      },
+      {
+        "case_id": "dev-21-two-invoices",
+        "http_status": 201,
+        "audit_id": "aud_3d9ba770048846b3542d831de9d9ca7a",
+        "finding_count": 1,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 9,
+        "quote_check": {
+          "quotes_on_page": 3,
+          "quotes_checked": 3
+        }
+      },
+      {
+        "case_id": "dev-22-currency-clash",
+        "http_status": 201,
+        "audit_id": "aud_4ec256292a7d943bb207ddc6bb2b11e3",
+        "finding_count": 0,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 6,
+        "quote_check": {
+          "quotes_on_page": 0,
+          "quotes_checked": 0
+        }
+      },
+      {
+        "case_id": "dev-23-page-placement",
+        "http_status": 201,
+        "audit_id": "aud_5b8dcbfdaf2b11ad098e2196b0c3f9e4",
+        "finding_count": 1,
+        "confirmed_financial_total": "180.00",
+        "security_alerts": [],
+        "latency_ms": 7,
+        "quote_check": {
+          "quotes_on_page": 3,
+          "quotes_checked": 3
+        }
+      },
+      {
+        "case_id": "dev-24-policy-only",
+        "http_status": 201,
+        "audit_id": "aud_0f28d358e93f5b74a12c26303afdfd2d",
+        "finding_count": 0,
+        "confirmed_financial_total": null,
+        "security_alerts": [],
+        "latency_ms": 41,
+        "quote_check": {
+          "quotes_on_page": 0,
+          "quotes_checked": 0
+        }
+      }
+    ]
+  },
+  "mocked_integration": {
+    "mode": "mocked_integration",
+    "describes_llm_accuracy": false,
+    "description": "A scripted model reply was inserted. The score is a pipeline check, not AI quality.",
+    "http_status": 201,
+    "finding_states": [
+      "unverified"
+    ],
+    "fixture_summary": "An hourly rate of \u00a31 is billed against a stated rate of \u00a32.",
+    "fixture_was_copied_from_a_label": false,
+    "get_chat_model_restored": true
+  },
+  "historical_comparison": "Not made. BENCHMARKS.md uses a different dataset and different metric definitions."
+}

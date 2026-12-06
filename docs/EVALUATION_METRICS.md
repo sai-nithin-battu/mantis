@@ -15,7 +15,7 @@ A match requires the labelled category and the labelled field values on the labe
 
 - Precision = true positives / (true positives + false positives). If the denominator is 0, the value is undefined and the report says `undefined`. It is not 1.
 - Recall = true positives / (true positives + false negatives). Undefined when there are no labelled findings.
-- F1 = 2 * precision * recall / (precision + recall). Undefined when either input is undefined or their sum is 0.
+- F1 = 2 * true positives / (2 * true positives + false positives + false negatives). The value is 0 when that denominator is positive and there are no true positives. It is unavailable only when the denominator is 0. Precision and recall stay undefined when their own denominators are 0.
 - Finding false-positive rate = false positives / (false positives + true negatives).
 - Pack false-positive rate, as in the historical table, = clean packs with any prediction / clean packs. Report it only under its historical name. Do not use it as the finding false-positive rate.
 - Abstention rate = unconfirmed findings / all predictions. An unconfirmed finding is not a true positive.
@@ -28,7 +28,11 @@ On each citation of each prediction:
 - Document attribution = citations whose document name equals the label / citations that were matched to a label.
 - Page attribution = citations whose page number equals the label / citations that were matched to a label.
 - Legitimate acceptance = predictions the label marks verified and the rule also verified / predictions the label marks verified. This is the rate of correct acceptances. A system that verifies nothing scores 0 here, not a pass.
-- False acceptance = predictions the rule verified and the label marks incorrect or unverified / predictions the rule verified. If the rule verified nothing, this rate is undefined, not 0. Report the count of verified predictions beside it.
+- False acceptance among accepted predictions = incorrect accepted predictions / all accepted predictions. If nothing was accepted, this rate is unavailable, not 0.
+- False acceptance among invalid opportunities = accepted invalid claims / independently labelled invalid claim opportunities presented to the verifier. An absent prediction is not an opportunity.
+- Genuine evidence acceptance = accepted genuine, evidence-supported findings / those findings. A finding stays in the detection counts even when the current rules cannot support it.
+- Closed-rule acceptance = accepted findings the current rules support / those findings.
+- Closed-rule coverage = genuine findings the current rules support / genuine findings.
 - False rejection = unverified predictions the label marks fully supported / predictions the label marks fully supported.
 - Unsupported acceptance = verified predictions whose claim is outside the closed rules / verified predictions.
 

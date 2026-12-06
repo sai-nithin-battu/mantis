@@ -85,3 +85,5 @@ End-to-end latency is parse through persistence. Retrieval, verification, and ca
 ## Report
 
 A run writes a new file under `docs/evaluations/`, never `BENCHMARKS.md`. The header records dataset version, git commit, application version, mode, model, retrieval backend, Python version, hardware, sample size, metric definitions, and duration. Sections are unit tests, mocked integration, offline end-to-end, and live end-to-end. Empty sections stay empty.
+
+The scorer is `evaluations/scoring/` (commit `a9c315f`). Development execution is `evaluations/runtime/` and the blocking gates are `evaluations/gates/` (commit `8e04e90`). The first report is `docs/evaluations/v2-eval-0-dev.md`. It is provisional because the labels are unsigned. Live execution raises, and the held-out split has not been run. Historical v1 figures stay in `BENCHMARKS.md` and are not compared with these rates.

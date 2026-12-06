@@ -1,15 +1,15 @@
 # Evaluation implementation plan
 
-Design only. Do not start this plan until it is approved. Do not change `app/` to make a score move. Do not edit `BENCHMARKS.md`.
+The design is approved. Steps 2, 3, 4, and 6 are done for the development split. Step 5 is blocked on a human signature. Do not change `app/` to make a score move. Do not edit `BENCHMARKS.md`.
 
 ## Order
 
 1. Freeze `docs/EVALUATION_DATASET_SPEC.md` and add the reviewer signature line process. No score is published before the held-out checklist is signed.
 2. Write the development PDFs and the draft labels. Extraction must reproduce every labelled quote. Expected amounts are typed, not returned by `calculate`.
-3. Add `benchmarks/score.py` with the metric functions from `docs/EVALUATION_METRICS.md`. Undefined precision stays undefined. Tests for the scorer use tiny hand-written lists, not the held-out set.
-4. Score the development split offline, with `GROQ_API_KEY` and `PINECONE_API_KEY` unset. Fix scorer bugs only. Do not retune labels to raise a score after seeing a failure unless the checklist shows the label was wrong. Record that change.
-5. Sign the held-out checklist. Run the held-out split once. Write `docs/evaluations/v2-eval-0-offline.md` with the report header in `docs/EVALUATION_ARCHITECTURE.md`.
-6. Wire the invariant gates into pytest: isolation, arithmetic fixtures, coded injection phrases, and cross-audit leakage. Do not wire an F1 threshold.
+3. Done. The scorer is `evaluations/scoring/`, commit `a9c315f`. Undefined precision stays undefined. Tests use hand-written lists, not the held-out set.
+4. Done for development only. The rules reviewer ran with both API keys unset. The provisional report is `docs/evaluations/v2-eval-0-dev.md`. Labels were not retuned. `dev-21-two-invoices` disagrees with itself (£400.00 stated, £650.00 implied by the fields) and stays unsigned.
+5. Still blocked. Sign the held-out checklist before any held-out run. Do not write a held-out score file before that.
+6. Done. `python3 -m evaluations.gates` checks arithmetic, missing quantity, isolation, an unsupported claim, the six injection phrases, and malformed and oversized uploads. There is no F1 threshold. Unsigned labels are not a blocking gate.
 7. A live Groq run is a separate approval. It writes a different file. It does not replace the historical table.
 
 ## Gates
