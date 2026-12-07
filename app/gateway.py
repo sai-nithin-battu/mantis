@@ -17,6 +17,8 @@ project still needs its own spend cap and key restriction.
 from __future__ import annotations
 
 import os
+import threading
+from collections import OrderedDict
 from typing import Any
 
 from app.tokens import measure
@@ -26,8 +28,10 @@ GROQ_MODELS = frozenset({"openai/gpt-oss-120b", "openai/gpt-oss-20b"})
 _PRIMARY = "openai/gpt-oss-120b"
 _SECONDARY = "openai/gpt-oss-20b"
 
+_LOCK = threading.Lock()
 _calls = 0
-_audit_calls: dict[str, int] = {}
+_audit_calls: OrderedDict[str, int] = OrderedDict()
+_MAX_AUDIT_KEYS = 256
 _circuit_open = False
 _circuit_reason = ""
 
@@ -203,39 +207,38 @@ def build_model(audit_id: str = "") -> Any:
     fallback_name = None if model_name == _SECONDARY else _SECONDARY
     fallback = _build_groq(fallback_name, key) if fallback_name else None
     router = GroqModelRouter(_build_groq(model_name, key), fallback, model_name, fallback_name)
+    if fallback_name not in GROQ_MODELS and fallback_name is not None:
+        raise GatewayError("configuration", "The fallback model is not on the allowlist.")
     router.execution_mode = "groq"
     router.provider = "groq"
     router.llm_inference = True
     router.degraded = False
-    return _prepare_limited(router, audit_id)
+    router.audit_id = audit_id
+    return router
 
 
 def _prepare_limited(model: Any, audit_id: str) -> Any:
     """Wrap invoke so process and per-audit caps apply before a provider call."""
     original = model.invoke
+    model.audit_id = audit_id
 
     def invoke(messages: Any, **kwargs: Any) -> Any:
-        _consume(audit_id, messages)
+        request_cap = _limit("MANTIS_MAX_REQUEST_CHARS", 12000)
+        if len(_message_text(messages)) > request_cap:
+            raise GatewayError("limit", "The model request exceeds the configured size.")
         attempts = _limit("MANTIS_MAX_RETRIES", 1)
         last: BaseException | None = None
         for attempt in range(attempts + 1):
+            reserve_model_call(audit_id)
             try:
                 response = original(messages, **kwargs)
                 _attach_usage(model, messages, response)
                 return response
             except Exception as exc:
                 last = exc
-                failure = classify_failure(exc)
-                _note("provider_failures")
-                if failure == "authentication":
-                    _note("auth_failures")
-                    raise GatewayError("authentication", "Authentication failed.") from exc
-                if failure == "quota":
-                    _open_circuit("quota")
-                    _note("fallbacks")
-                    raise GatewayError("quota", "Quota exhaustion stopped hosted inference.") from exc
-                if failure == "invalid_response":
-                    raise GatewayError("invalid_response", "The structured response was rejected.") from exc
+                failure = note_hosted_failure(exc)
+                if failure in {"authentication", "quota", "invalid_response"}:
+                    raise GatewayError(failure, "The model call was not retried.") from exc
                 if attempt >= attempts:
                     break
                 _note("retries")
@@ -250,22 +253,43 @@ def _prepare_limited(model: Any, audit_id: str) -> Any:
     return model
 
 
-def _consume(audit_id: str, messages: Any) -> None:
+def reserve_model_call(audit_id: str = "") -> None:
+    """Count one hosted attempt. Retries and the secondary model each count.
+
+    The lock is shared by every thread in this process. The per-audit map
+    keeps at most 256 ids. Dropping the oldest id forgets that audit's count.
+    """
     global _calls
+    if _circuit_open:
+        raise GatewayError("quota", "Quota exhaustion stopped hosted inference.")
     process_cap = _limit("MANTIS_MAX_PROCESS_CALLS", 100)
     audit_cap = _limit("MANTIS_MAX_MODEL_CALLS", 4)
-    request_cap = _limit("MANTIS_MAX_REQUEST_CHARS", 12000)
-    text = _message_text(messages)
-    if len(text) > request_cap:
-        raise GatewayError("limit", "The model request exceeds the configured size.")
-    if _calls >= process_cap:
-        raise GatewayError("limit", "The process model-call limit has been reached.")
-    if audit_id:
-        used = _audit_calls.get(audit_id, 0)
-        if used >= audit_cap:
-            raise GatewayError("limit", "The per-audit model-call limit has been reached.")
-        _audit_calls[audit_id] = used + 1
-    _calls += 1
+    with _LOCK:
+        if _circuit_open:
+            raise GatewayError("quota", "Quota exhaustion stopped hosted inference.")
+        if _calls >= process_cap:
+            raise GatewayError("limit", "The process model-call limit has been reached.")
+        if audit_id:
+            used = _audit_calls.get(audit_id, 0)
+            if used >= audit_cap:
+                raise GatewayError("limit", "The per-audit model-call limit has been reached.")
+            _audit_calls[audit_id] = used + 1
+            _audit_calls.move_to_end(audit_id)
+            while len(_audit_calls) > _MAX_AUDIT_KEYS:
+                _audit_calls.popitem(last=False)
+        _calls += 1
+
+
+def note_hosted_failure(exc: BaseException) -> str:
+    """Classify a hosted failure and open the circuit on quota."""
+    failure = classify_failure(exc)
+    _note("provider_failures")
+    if failure == "quota":
+        _open_circuit("quota")
+        _note("fallbacks")
+    if failure == "authentication":
+        _note("auth_failures")
+    return failure
 
 
 def _message_text(messages: Any) -> str:

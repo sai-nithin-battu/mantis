@@ -294,7 +294,7 @@ def test_checkpoint_file_mode_is_restricted(tmp_path: Path) -> None:
     assert AuditCheckpointer(path).holds("aud_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb") is True
 
 
-def test_omitted_contradiction_blocks_confirmation_when_the_verifier_can_read_it() -> None:
+def test_unrelated_omitted_amount_does_not_block_a_rate_finding() -> None:
     pages = [
         {"document_name": "invoice.pdf", "page_number": 1, "text": "Hourly rate billed: £140/hr."},
         {
@@ -304,6 +304,21 @@ def test_omitted_contradiction_blocks_confirmation_when_the_verifier_can_read_it
         },
     ]
     omitted = [{"document_name": "policy.pdf", "page_number": 2, "clause_id": "cap"}]
+    kept = withhold_incomplete_context([_finding("50.00")], omitted, True, pages)
+    assert kept[0].finding_state == "verified"
+    assert kept[0].impact_confirmed is True
+
+
+def test_omitted_same_subject_amount_blocks_confirmation() -> None:
+    pages = [
+        {"document_name": "invoice.pdf", "page_number": 1, "text": "Hourly rate billed: £140/hr."},
+        {
+            "document_name": "contract.pdf",
+            "page_number": 2,
+            "text": "The contracted hourly rate is £100/hr for this role.",
+        },
+    ]
+    omitted = [{"document_name": "contract.pdf", "page_number": 2}]
     withheld = withhold_incomplete_context([_finding("50.00")], omitted, True, pages)
     assert withheld[0].finding_state == "unverified"
     assert withheld[0].impact_confirmed is False

@@ -57,6 +57,9 @@ def _pages_for(directory: Path) -> tuple[list[dict[str, Any]], list[tuple[str, s
 
 def _run_pipeline(pages: list[dict[str, Any]], scope: AuditScope) -> dict[str, Any]:
     from app.graph import run_audit_pipeline
+    from app.observe import bind_audit_id, reset_audit_id
+
+    token = bind_audit_id(scope.audit_id)
 
     async def _consume() -> dict[str, Any]:
         run = run_audit_pipeline(pages, scope)
@@ -64,7 +67,10 @@ def _run_pipeline(pages: list[dict[str, Any]], scope: AuditScope) -> dict[str, A
             pass
         return dict(run.state or {})
 
-    return asyncio.run(_consume())
+    try:
+        return asyncio.run(_consume())
+    finally:
+        reset_audit_id(token)
 
 
 class LeaseHeartbeat:
@@ -176,3 +182,26 @@ def _execute_job(
         raise
     discard_uploads(job_id)
     return job_id
+
+
+def serve_until_stopped(poll_seconds: float = 2.0) -> None:
+    """Claim queued jobs until SIGTERM or SIGINT. This is one local worker.
+
+    SQLite still has one writer. Do not run a second worker on the same file.
+    """
+    import signal
+
+    stop = threading.Event()
+
+    def _stop(signum: int, _frame: object) -> None:
+        stop.set()
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    while not stop.is_set():
+        run_once(lambda job_id: job_root() / job_id)
+        stop.wait(poll_seconds)
+
+
+if __name__ == "__main__":
+    serve_until_stopped()

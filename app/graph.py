@@ -234,11 +234,18 @@ class _StructuredFallback:
         )
 
     def invoke(self, messages: Any, **kwargs: Any) -> Any:
+        from app.gateway import note_hosted_failure, reserve_model_call
+
+        reserve_model_call(str(getattr(self._router, "audit_id", "") or ""))
         try:
             return self._primary.invoke(messages, **kwargs)
         except Exception as exc:
+            failure = note_hosted_failure(exc)
+            if failure in {"authentication", "quota", "invalid_response"}:
+                raise
             if self._fallback is None or not _should_fallback(exc):
                 raise
+            reserve_model_call(str(getattr(self._router, "audit_id", "") or ""))
             self._router.note_fallback()
             return self._fallback.invoke(messages, **kwargs)
 
@@ -263,11 +270,20 @@ class GroqModelRouter:
             self.active_model = self.fallback_name
 
     def invoke(self, messages: Any, **kwargs: Any) -> Any:
+        from app.gateway import note_hosted_failure, reserve_model_call
+
+        reserve_model_call(str(getattr(self, "audit_id", "") or ""))
         try:
             return self.primary.invoke(messages, **kwargs)
         except Exception as exc:
+            failure = note_hosted_failure(exc)
+            if failure in {"authentication", "quota", "invalid_response"}:
+                raise
             if self.fallback is None or not _should_fallback(exc):
                 raise
+            if self.fallback_name not in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
+                raise
+            reserve_model_call(str(getattr(self, "audit_id", "") or ""))
             self.note_fallback()
             return self.fallback.invoke(messages, **kwargs)
 
@@ -279,12 +295,14 @@ def get_chat_model() -> GroqModelRouter | Any:
     """Return the model selected by the gateway.
 
     The default is the rules reviewer. Hosted Groq runs only when live
-    inference is switched on and the model is allowlisted.
+    inference is switched on and the model is allowlisted. The current
+    audit id, when one is bound, shares the per-audit call budget.
     """
     load_project_env()
     from app.gateway import build_model
+    from app.observe import current_audit_id
 
-    return build_model()
+    return build_model(current_audit_id())
 
 
 def format_tagged_pages(pages: list[dict[str, Any]]) -> str:
@@ -650,8 +668,54 @@ def _financial(finding: Discrepancy) -> bool:
     return category in {"pricing", "duplicate_payment", "unapproved_spend", "overbilling"}
 
 
+_SUBJECTS = (
+    "rate",
+    "hourly",
+    "cap",
+    "travel",
+    "vat",
+    "limit",
+    "fee",
+    "expenditure",
+    "quantity",
+    "hours",
+    "overcharge",
+)
+
+
 def _amounts(text: str) -> set[str]:
     return {item.replace(",", "").replace(" ", "") for item in _MONEY.findall(text)}
+
+
+def _subjects(text: str) -> set[str]:
+    folded = text.casefold()
+    return {word for word in _SUBJECTS if word in folded}
+
+
+def _finding_subject_text(finding: Discrepancy) -> str:
+    parts = [finding.summary]
+    parts.extend(citation.quote for citation in finding.citations)
+    if finding.calculation is not None:
+        parts.append(finding.calculation.formula)
+        parts.extend(item.name.replace("_", " ") for item in finding.calculation.inputs)
+    return "\n".join(parts)
+
+
+def _applicable_amount_conflict(finding: Discrepancy, text: str) -> bool:
+    """True when an omitted page states a different amount for the same subject.
+
+    A sterling figure on its own is not a conflict. The page has to share a
+    subject word with the finding, such as rate or cap, and state an amount
+    the finding does not already cite.
+    """
+    extra = _amounts(text)
+    if finding.calculation is not None and finding.calculation.amount is not None:
+        extra.discard(f"£{finding.calculation.amount}")
+    for citation in finding.citations:
+        extra -= _amounts(citation.quote)
+    if not extra:
+        return False
+    return bool(_subjects(text) & _subjects(_finding_subject_text(finding)))
 
 
 def withhold_incomplete_context(
@@ -662,11 +726,11 @@ def withhold_incomplete_context(
 ) -> list[Discrepancy]:
     """Require review when omitted evidence can still undermine a confirmed amount.
 
-    A finding stays verified when the deterministic verifier has the omitted
-    page and that page does not state a different amount. A financial finding
-    loses confirmation when the omitted page is missing from the verifier, or
-    when that page states a different sterling amount. Unrelated omitted text
-    does not remove a confirmation the verifier can establish on its own.
+    A finding stays verified when the verifier can read the omitted page and
+    that page does not contradict the same subject. A different sterling
+    amount for another subject, such as stationery beside an hourly rate, is
+    not a conflict. A financial finding loses confirmation when the omitted
+    page is missing, or when it states a different amount for a shared subject.
     """
     if not incomplete or not omitted:
         return findings
@@ -694,18 +758,12 @@ def withhold_incomplete_context(
                 "is also unavailable to the verifier."
             )
         else:
-            cited_amounts: set[str] = set()
-            if finding.calculation is not None and finding.calculation.amount is not None:
-                cited_amounts.add(f"£{finding.calculation.amount}")
-            for citation in finding.citations:
-                cited_amounts.update(_amounts(citation.quote))
             for document_name, page_number in conflicting:
                 text = _page_text(source, document_name, page_number) or ""
-                extra = _amounts(text) - cited_amounts
-                if extra:
+                if _applicable_amount_conflict(finding, text):
                     reason = (
                         "Unresolved evidence conflict: omitted context states a "
-                        "sterling amount the finding does not account for."
+                        "different sterling amount for the same subject."
                     )
                     break
         if not reason:

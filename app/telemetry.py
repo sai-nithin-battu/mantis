@@ -9,6 +9,7 @@ model responses, and credentials are not attributes.
 from __future__ import annotations
 
 import asyncio
+import os
 from contextlib import contextmanager
 from functools import wraps
 from typing import Any, Callable, Iterator
@@ -37,7 +38,12 @@ def _install() -> None:
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-    _exporter = InMemorySpanExporter()
+    raw_limit = (os.getenv("MANTIS_MAX_SPANS") or "200").strip()
+    try:
+        max_spans = max(1, int(raw_limit))
+    except ValueError:
+        max_spans = 200
+    _exporter = InMemorySpanExporter(max_spans=max_spans)
     _provider = TracerProvider()
     _provider.add_span_processor(SimpleSpanProcessor(_exporter))
     _ready = True

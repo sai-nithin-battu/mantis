@@ -8,6 +8,11 @@ contains a pickle payload is rejected before it is stored or restored.
 
 Restart recovery works only for a file this schema wrote. Resume inside one
 process uses the in-memory saver and does not read the file again.
+
+The file keeps at most 32 audit threads. ``discard(audit_id)`` removes one
+thread and rewrites the file. Removing the file is an operator action. This
+module does not delete a legacy pickle file. Msgpack is loaded only with
+LangGraph's strict type allowlist, and a pickle payload is rejected.
 """
 
 from __future__ import annotations
@@ -26,6 +31,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
 SCHEMA_VERSION = 1
+_MAX_THREADS = 32
+_SAFE_TYPES = frozenset({"msgpack", "json", "bytes", "null", "empty"})
 _SQLITE_HEADER = b"SQLite format 3"
 
 
@@ -35,15 +42,15 @@ class CheckpointRejected(ValueError):
 
 def _typed_out(value: tuple[str, bytes]) -> dict[str, str]:
     kind, payload = value
-    if kind == "pickle" or kind.startswith("pickle"):
-        raise CheckpointRejected("A pickle checkpoint payload is not stored.")
+    if kind not in _SAFE_TYPES:
+        raise CheckpointRejected("A checkpoint payload of this type is not stored.")
     return {"type": kind, "data": base64.b64encode(payload).decode("ascii")}
 
 
 def _typed_in(value: dict[str, Any]) -> tuple[str, bytes]:
     kind = str(value.get("type") or "")
-    if kind == "pickle" or "pickle" in kind:
-        raise CheckpointRejected("A pickle checkpoint payload is not loaded.")
+    if kind not in _SAFE_TYPES:
+        raise CheckpointRejected("The checkpoint payload type is not allowed.")
     try:
         payload = base64.b64decode(str(value.get("data") or ""), validate=True)
     except Exception as exc:
@@ -55,7 +62,17 @@ class AuditCheckpointer(InMemorySaver):
     """Save one audit's graph pause in memory and, when safe, as JSON."""
 
     def __init__(self, path: str | Path) -> None:
-        super().__init__(serde=JsonPlusSerializer(pickle_fallback=False))
+        super().__init__(
+            serde=JsonPlusSerializer(
+                pickle_fallback=False,
+                allowed_msgpack_modules=(
+                    ("app.schemas", "Discrepancy"),
+                    ("app.schemas", "Citation"),
+                    ("app.schemas", "FinancialCalculation"),
+                    ("app.schemas", "MoneyInput"),
+                ),
+            )
+        )
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.persistent = False
@@ -78,6 +95,8 @@ class AuditCheckpointer(InMemorySaver):
         """Save in memory, then write schema version 1 if the payload is safe."""
         with self._file_lock:
             stored = super().put(config, checkpoint, metadata, new_versions)
+            thread_id = str((config.get("configurable") or {}).get("thread_id") or "")
+            self._trim(thread_id)
             self._write()
         return stored
 
@@ -90,6 +109,24 @@ class AuditCheckpointer(InMemorySaver):
     def holds(self, audit_id: str) -> bool:
         """True when this process has a checkpoint for the audit."""
         return audit_id in self.storage and bool(self.storage[audit_id])
+
+    def _trim(self, keep: str) -> None:
+        """Keep at most ``_MAX_THREADS`` audits. ``discard`` removes one on purpose.
+
+        The file is not a long-term archive. A legacy pickle file is never
+        deleted by this trim.
+        """
+        if len(self.storage) <= _MAX_THREADS:
+            return
+        for thread_id in list(self.storage):
+            if thread_id == keep or len(self.storage) <= _MAX_THREADS:
+                continue
+            self.storage.pop(thread_id, None)
+            self.writes = defaultdict(
+                dict,
+                {key: value for key, value in self.writes.items() if key[0] != thread_id},
+            )
+            self.blobs = {key: value for key, value in self.blobs.items() if key[0] != thread_id}
 
     def discard(self, audit_id: str) -> None:
         """Drop one audit from memory and rewrite the file without it."""
@@ -156,9 +193,13 @@ class AuditCheckpointer(InMemorySaver):
             "body": body,
         }
         temporary = self.path.with_name(self.path.name + f".{os.getpid()}.tmp")
-        temporary.write_text(json.dumps(envelope), encoding="utf-8")
+        payload = json.dumps(envelope)
+        with temporary.open("w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
         os.chmod(temporary, 0o600)
-        temporary.replace(self.path)
+        os.replace(temporary, self.path)
         os.chmod(self.path, 0o600)
         self.persistent = True
         self.load_error = None

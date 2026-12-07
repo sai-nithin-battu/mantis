@@ -6,6 +6,7 @@ import os
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
@@ -71,22 +72,46 @@ _schema_lock = threading.Lock()
 
 
 def ensure_schema(url: str | None = None) -> None:
-    """Apply versioned migrations. Existing desk SQLite files are not opened."""
+    """Apply versioned migrations once. Existing desk SQLite files are not opened.
+
+    A file lock covers two processes that share a volume. The in-process lock
+    covers two threads. The upgrade runs only while that file lock is held.
+    """
     target = url or database_url()
     if target in _ready:
         return
     with _schema_lock:
         if target in _ready:
             return
+        _upgrade_locked(target)
+        _ready.add(target)
+
+
+def _upgrade_locked(target: str) -> None:
+    import fcntl
     from pathlib import Path
 
     from alembic import command
     from alembic.config import Config
 
-    cfg = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
-    cfg.set_main_option("sqlalchemy.url", target)
-    command.upgrade(cfg, "head")
-    _ready.add(target)
+    lock_path = _migrate_lock_path(target)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a", encoding="utf-8") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        cfg = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
+        cfg.set_main_option("sqlalchemy.url", target)
+        command.upgrade(cfg, "head")
+
+
+def _migrate_lock_path(target: str) -> Path:
+    """Return a lock file on the same volume as the database when possible."""
+    configured = (os.getenv("MANTIS_MIGRATE_LOCK") or "").strip()
+    if configured:
+        return Path(configured)
+    if target.startswith("sqlite"):
+        database = target.split("///", 1)[-1]
+        return Path(database).with_name(Path(database).name + ".migrate.lock")
+    return Path("/tmp/mantis-migrate.lock")
 
 
 def reset_engines() -> None:
