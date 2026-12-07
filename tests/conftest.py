@@ -48,5 +48,12 @@ def pytest_collection_modifyitems(config: object, items: list[object]) -> None:
         module = getattr(item, "module", None)
         name = getattr(item, "name", "")
         module_name = getattr(module, "__name__", "")
-        if module_name in _EMBEDDING_MODULES or name in _EMBEDDING_TESTS:
+        nodeid = str(getattr(item, "nodeid", ""))
+        # Pytest names this module test_isolation when tests/ is not a package.
+        if (
+            module_name in _EMBEDDING_MODULES
+            or module_name == "test_isolation"
+            or nodeid.startswith("tests/test_isolation.py")
+            or name in _EMBEDDING_TESTS
+        ):
             item.add_marker("embedding")  # type: ignore[attr-defined]

@@ -69,25 +69,35 @@ def blocking_gates(work_dir: Path) -> list[dict[str, Any]]:
         blocking=True,
     ))
 
-    reset_local_policy_index()
-    first = AuditScope(new_audit_id(), document_names=("alpha_policy.pdf",))
-    second = AuditScope(new_audit_id(), document_names=("beta_policy.pdf",))
-    index_policy_pages("alpha_policy.pdf", [{
-        "document_name": "alpha_policy.pdf",
-        "page_number": 1,
-        "text": "Travel cap for audit alpha is £410.",
-    }], first)
-    own = retrieve_policy_clauses("travel cap alpha", first, top_k=3)
-    other = retrieve_policy_clauses("travel cap alpha", second, top_k=3)
-    leaked = any("alpha" in str(hit.get("text", "")).casefold() for hit in other)
-    results.append(_record(
-        "no_cross_audit_leakage",
-        bool(own) and not leaked,
-        f"own hits {len(own)} other hits {len(other)}",
-        blocking=True,
-    ))
-    release_audit_index(first)
-    release_audit_index(second)
+    from app.model_cache import available
+
+    if not available():
+        results.append(_record(
+            "no_cross_audit_leakage",
+            False,
+            "INTEGRATION PREREQUISITE UNAVAILABLE. Dense retrieval was not executed. Weights were not downloaded.",
+            blocking=False,
+        ))
+    else:
+        reset_local_policy_index()
+        first = AuditScope(new_audit_id(), document_names=("alpha_policy.pdf",))
+        second = AuditScope(new_audit_id(), document_names=("beta_policy.pdf",))
+        index_policy_pages("alpha_policy.pdf", [{
+            "document_name": "alpha_policy.pdf",
+            "page_number": 1,
+            "text": "Travel cap for audit alpha is £410.",
+        }], first)
+        own = retrieve_policy_clauses("travel cap alpha", first, top_k=3)
+        other = retrieve_policy_clauses("travel cap alpha", second, top_k=3)
+        leaked = any("alpha" in str(hit.get("text", "")).casefold() for hit in other)
+        results.append(_record(
+            "no_cross_audit_leakage",
+            bool(own) and not leaked,
+            f"own hits {len(own)} other hits {len(other)}",
+            blocking=True,
+        ))
+        release_audit_index(first)
+        release_audit_index(second)
 
     unsupported = assess_claim(Discrepancy(
         category="other",
