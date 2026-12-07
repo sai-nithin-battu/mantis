@@ -1,24 +1,11 @@
-# Mantis on AWS
+# Terraform
 
-This directory is the production layout for Mantis. It does not apply anything by itself.
+The active configuration is an Azure sketch. `enable_resources` defaults to false.
 
-It creates:
+The previous file described unapplied AWS resources for S3 and ECS. That sketch is no longer the active configuration. It remains in git history. It was never applied.
 
-- An S3 bucket for uploaded PDFs and exported JSON reports. Objects are encrypted with AES-256, public access is blocked, insecure transport is denied, and objects expire after 7 days.
-- An ECS cluster, a Fargate task definition, and a service. The task runs the image built from the repository `Dockerfile` and listens on port 8000.
-- A CloudWatch log group, `/ecs/mantis`, kept for 14 days. The task sets `MANTIS_LOG_FORMAT=json`, so each log line is one JSON object.
-- Two roles. The execution role can pull the ECR image and write to the log group. The task role can list, get, and put objects only in the audit bucket.
+Terraform is not installed in the environment that wrote these files. `terraform fmt` and `terraform validate` were not run. Provider plugins were not downloaded. `terraform apply` was not run. No Azure subscription was authenticated.
 
-The Pinecone index used by the application stays in `us-east-1`. The default AWS region here is `eu-west-2`. The task needs outbound HTTPS to Groq, Pinecone, and AWS APIs.
+State files can store resource identifiers and the sensitive PostgreSQL password variable. Do not commit `terraform.tfstate`. Use a locked remote backend before any real plan. This directory does not configure a backend, so a local plan would write state on the operator's disk.
 
-## Before you plan
-
-Build and push the image to ECR, then copy `terraform.tfvars.example` to `terraform.tfvars` and fill in the bucket name, image URI, VPC, subnets, and the CIDR that may reach port 8000. Put API keys in Secrets Manager or SSM and pass only the ARNs. Do not write key values into `terraform.tfvars`.
-
-```bash
-cd infra/terraform
-terraform init
-terraform plan
-```
-
-`terraform apply` is the step that creates the resources. Run it from an account you intend to use.
+Secret values are inputs. They are not hardcoded and they are not outputs.

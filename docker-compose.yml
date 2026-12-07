@@ -1,0 +1,77 @@
+# Local Compose file. It was not executed in this environment: Docker is not installed.
+# The default service is the API on loopback. The worker, PostgreSQL, and n8n
+# are profiles. SQLite has one writer, so do not scale the worker past one
+# process, and do not run a second API against the same jobs file.
+# Embedding weights are mounted at /models. The container does not download them.
+
+services:
+  api:
+    build: .
+    environment:
+      MANTIS_ROLE: api
+      MANTIS_EXPOSURE: network
+      MANTIS_BIND: 0.0.0.0
+      MANTIS_API_TOKEN: ${MANTIS_API_TOKEN:?Set MANTIS_API_TOKEN outside this file}
+      MANTIS_ALLOWED_HOSTS: localhost,127.0.0.1
+      HF_HUB_OFFLINE: "1"
+      FASTEMBED_CACHE_PATH: /models
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - mantis-data:/data
+      - ${MANTIS_MODEL_DIR:-./.fastembed}:/models:ro
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  worker:
+    profiles: ["worker"]
+    build: .
+    environment:
+      MANTIS_ROLE: worker
+      MANTIS_EXPOSURE: local
+      HF_HUB_OFFLINE: "1"
+      FASTEMBED_CACHE_PATH: /models
+    volumes:
+      - mantis-data:/data
+      - ${MANTIS_MODEL_DIR:-./.fastembed}:/models:ro
+    mem_limit: 1g
+    depends_on:
+      api:
+        condition: service_healthy
+
+  postgres:
+    profiles: ["postgres"]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mantis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD outside this file}
+      POSTGRES_DB: mantis
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - mantis-postgres:/var/lib/postgresql/data
+    mem_limit: 512m
+
+  n8n:
+    profiles: ["n8n"]
+    image: n8nio/n8n:1.76.1
+    environment:
+      N8N_HOST: 127.0.0.1
+      N8N_PORT: "5678"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      WEBHOOK_URL: http://127.0.0.1:5678/
+    ports:
+      - "127.0.0.1:5678:5678"
+    volumes:
+      - mantis-n8n:/home/node/.n8n
+    mem_limit: 512m
+
+volumes:
+  mantis-data:
+  mantis-postgres:
+  mantis-n8n:

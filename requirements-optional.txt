@@ -1,0 +1,3 @@
+# Optional hosted retrieval. The default desk does not import these.
+pinecone
+llama-index-vector-stores-pinecone

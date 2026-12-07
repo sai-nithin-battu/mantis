@@ -2,25 +2,37 @@ FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    HF_HUB_OFFLINE=1 \
+    FASTEMBED_CACHE_PATH=/models \
+    MANTIS_DB_PATH=/data/desk.sqlite \
+    MANTIS_DATABASE_URL=sqlite:////data/jobs.sqlite \
+    MANTIS_JOB_DIR=/data/jobs \
+    MANTIS_MIGRATE_LOCK=/data/migrate.lock
 
 WORKDIR /app
 
-RUN useradd --create-home --shell /usr/sbin/nologin --uid 10001 mantis
+RUN useradd --create-home --shell /usr/sbin/nologin --uid 10001 mantis \
+    && mkdir -p /data/jobs /data/checkpoints /models \
+    && chown -R mantis:mantis /data /models
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+COPY alembic.ini .
+COPY alembic ./alembic
 COPY app ./app
 COPY sample_docs ./sample_docs
+COPY docker/entrypoint.sh /entrypoint.sh
 
-RUN chown -R mantis:mantis /app
+RUN chmod 755 /entrypoint.sh \
+    && chown -R mantis:mantis /app
 
 USER mantis
 
 EXPOSE 8000
 
-# The launcher defaults to 127.0.0.1. Docker port publishing cannot reach that
-# address. Local mode refuses any other bind. Authenticated network mode may
-# set MANTIS_BIND=0.0.0.0 so the host can publish 127.0.0.1:8000:8000.
-CMD ["python", "-m", "app.serve"]
+HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+
+ENTRYPOINT ["/entrypoint.sh"]
