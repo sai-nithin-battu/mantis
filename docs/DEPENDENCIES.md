@@ -14,7 +14,7 @@ Versions are lower bounds where the code needs a feature (`pydantic>=2.9`, `sqla
 
 `pip-audit` 2.10.0 scanned `requirements.lock` on 7 December 2026 and reported no known vulnerabilities. That is one scan of one freeze. It is not a claim that every future release is safe.
 
-`requirements.txt` remains a direct constraint file. `requirements.lock` is `pip freeze` from the `mantis:preview` image built on 7 December 2026 with Python 3.11.18. It is the resolved set for that image. A fresh install from `requirements.txt` can still select newer compatible releases. `pip-audit` against the lock reported no known vulnerabilities on that date. That scan is not a guarantee against later advisories.
+`requirements.txt` remains the direct constraint file. `requirements.lock` is the set the image installs: `pip install -r requirements.lock`. A freeze from the image built on 7 December 2026 matched that file with no difference. A fresh install from `requirements.txt` alone can still select newer compatible releases. `pip-audit` against the lock reported no known vulnerabilities on that date. That scan is not a guarantee against later advisories.
 
 ## FastEmbed cache
 

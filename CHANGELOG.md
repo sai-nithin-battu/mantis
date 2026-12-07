@@ -9,6 +9,10 @@ Dates are in UTC.
 Engineering preview `2.0.0-preview.1` on `develop/v2.0`. No push, merge, tag, or cloud apply.
 
 - The application version is `2.0.0-preview.1`.
+- The image installs `requirements.lock`.
+- n8n submits the synthetic PDFs as multipart field `files`, polls at most five times, and records completion, human review, or failure. The token is read from the environment.
+- A corrupt PDF no longer stops the worker process. The job is marked failed after its attempts.
+- `GET /api/jobs/{id}/audit` returns the published audit for a completed job.
 - The container starts as root only to prepare `/data`, then continues as user `mantis`. A read-only embedding cache is copied inside the container and is not downloaded.
 - Compose disables the HTTP health check on the worker, because the worker does not listen on port 8000.
 - PostgreSQL 16 was tested locally for migrations, claims, fencing, Decimal amounts, and `pg_dump`. pgvector still raises.

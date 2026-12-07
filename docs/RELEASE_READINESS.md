@@ -37,7 +37,7 @@ No readiness percentage is assigned.
 - GitHub Actions on Python 3.11 and 3.12. The workflow is prepared. It has not run on GitHub.
 - An object-storage adapter, which does not exist yet.
 - pgvector. The interface raises and no extension was installed.
-- A complete n8n PDF submission. The container starts. The HTTP node does not attach a file.
+- Publishing the image and applying the Azure sketch. n8n's local synthetic run is recorded in `docs/DEPLOYMENT_VERIFICATION.md`.
 
 Completed on this machine, and not a production claim: `docker build`, Compose, local PostgreSQL 16, and Terraform validate without apply.
 

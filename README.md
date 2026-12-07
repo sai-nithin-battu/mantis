@@ -53,7 +53,7 @@ Evaluated locally and not selected as the default: BM25, reciprocal-rank fusion,
 
 Tested on this machine beyond the unit suite: the container image, Compose with one API and one worker, and PostgreSQL 16 for the job store.
 
-Present and not a working deployment: Pinecone, pgvector, Ollama, a complete n8n PDF submission, and Azure. n8n 1.76.1 started locally. Its HTTP node does not attach a PDF, so that run did not finish an audit.
+Present and not a working deployment: Pinecone, pgvector, Ollama, and Azure. n8n 1.76.1 completed a local synthetic audit on the Compose network.
 
 ## Local installation
 
@@ -179,7 +179,9 @@ PostgreSQL 16 Alpine ran in Docker on loopback. Alembic, idempotency, claims, fe
 
 `infra/terraform` passed `terraform fmt -check`, `init -backend=false`, and `validate` with Terraform 1.9.8 and azurerm 3.117.1. No Azure login and no apply. The application has no blob-storage adapter, so this is not a cloud deployment.
 
-`requirements.lock` is `pip freeze` from that image. `pip-audit` reported no known vulnerabilities for that freeze on 7 December 2026. `requirements.txt` remains the direct constraint file.
+The image installs `requirements.lock`. A freeze of the rebuilt image matched that file. `pip-audit` reported no known vulnerabilities for it on 7 December 2026. `requirements.txt` remains the direct constraint file.
+
+n8n 1.76.1, on the same Compose network, submitted the synthetic invoice and policy as multipart field `files`. The run completed a verified £200.00 discrepancy, repeated the same job for the same idempotency key, recorded human review for an unmatched policy, and recorded a failed job for a corrupt PDF. The token stayed in the environment. No email was sent.
 
 ## Known limitations
 
@@ -189,7 +191,7 @@ PostgreSQL 16 Alpine ran in Docker on loopback. Alembic, idempotency, claims, fe
 - Dense retrieval returns the nearest chunk when nothing is relevant.
 - Closed rules do not cover every genuine discrepancy a person might label.
 - GitHub Actions has not run this workflow. The image was built locally and was not published.
-- n8n starts, and its current HTTP node does not send a PDF.
+- n8n ran locally against the Compose API. It does not send email or call a payment system.
 - Azure has no blob adapter. pgvector is not connected.
 - Labels are unsigned. Human review of the development set is postponed. The held-out split was not executed.
 

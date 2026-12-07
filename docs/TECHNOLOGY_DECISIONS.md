@@ -182,7 +182,7 @@ Hardware notes refer to a typical student laptop (8–16 GB RAM, no separate GPU
 | Cost | A Node server that was not started, and a second copy of the classification rules. |
 | Hardware | n8n 1.76.1 used a 512 MiB container limit. |
 | £0 | The container image is free. A paid n8n account was not created. |
-| Decision | **Started, not a completed audit.** The CLI reached the API. The HTTP node sends no PDF, so the request was rejected. `app/workflow.py` remains the tested path. |
+| Decision | **Executed locally.** n8n 1.76.1 submitted two PDFs, polled at most five times, and recorded completion, human review, and failure. No cloud account. |
 
 ## More Azure deployment files
 

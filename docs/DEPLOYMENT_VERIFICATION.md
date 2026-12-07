@@ -10,12 +10,12 @@ Status words mean only what was done in this workspace. A file on disk is not a 
 | PostgreSQL | Locally tested | Docker `postgres:16-alpine` on `127.0.0.1:5432`. Alembic, claims, fencing, `Numeric` £200.00, and `pg_dump` / `pg_restore` passed. This is not Azure Database for PostgreSQL |
 | pgvector | Not a working adapter | `describe()["tested"]` is false. `connect` raises `PgVectorUntested`. No extension was installed |
 | Docker | Image built locally | `mantis:preview`, 267,744,074 bytes, Python 3.11.18, uid 10001. Not published |
-| Docker Compose | Locally tested | API healthy on `127.0.0.1:8000`. One worker. Shared volume. Synthetic £200.00 job. Restart kept the row. Inter-container TCP from a second network timed out on this dockerd |
+| Docker Compose | Locally tested | API healthy on `127.0.0.1:8000`. One worker. Shared volume. Synthetic £200.00 job. Restart kept the row. Container-to-container TCP works after the host's stale `iptables-legacy` FORWARD policy was set back to ACCEPT. Docker 29 writes the bridge rules to `iptables-nft`. The Compose file was not the cause |
 | GitHub Actions | Prepared, not executed | `.github/workflows/ci.yml`. No GitHub run was started |
 | Terraform | Validated, not applied | Terraform 1.9.8, azurerm 3.117.1, `fmt -check`, `init -backend=false`, `validate`. No credentials |
 | Azure | Not deployed | No blob adapter. No subscription. Validation is not a deployment |
 | MCP | Locally tested | Fixture and repository stdio tests. No network listener |
-| n8n | Started, audit not completed | Image `n8nio/n8n:1.76.1` on loopback. Import succeeded. The CLI run was rejected because the HTTP node sends an empty form and no PDF. No cloud account |
+| n8n | Executed locally | `n8nio/n8n:1.76.1` on the Compose network. The HTTP node sends two PDF parts named `files`. A synthetic pair completed at £200.00 GBP in 2 polls. The same idempotency key returned the same job. Different bytes returned HTTP 409. An unmatched policy was recorded as human review. A corrupt PDF ended as a failed job after the worker stayed up. No email and no cloud account. Credentials stayed in the environment |
 | OpenTelemetry | Locally tested | In-memory exporter, bounded to 200 spans by default. No collector |
 | Langfuse | Not implemented | No server and no account |
 | Groq | Mock-tested | Gateway tests use a mock. `MANTIS_LIVE_INFERENCE` stayed unset. No hosted call |
