@@ -288,6 +288,10 @@ Writing down what a number was allowed to mean.
 
 The completion log and the JSON formatter include `audit_id`. A Pinecone fallback logs that it used the private memory index. Traces stay in this process. See the model gateway section.
 
+## Deployment shape
+
+The running desk is one process and SQLite. `Dockerfile` and `docker-compose.yml` describe a non-root image and a loopback publish. They were not built or started. `infra/terraform` describes Azure resources that stay uncreated while `enable_resources` is false. `docs/DEPLOYMENT_VERIFICATION.md` records which of those statements were tested.
+
 ## What stays
 
 FastEmbed `BAAI/bge-small-en-v1.5`, the offline reviewer, the phrase scanner, the Docker file, the GitHub Actions test job, and the unapplied Terraform files. The memory index now stores clause chunks from `app/chunking.py`. The Pinecone path still uses the LlamaIndex sentence splitter and was not called.

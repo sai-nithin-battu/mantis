@@ -85,4 +85,6 @@ These already exist on the tagged commit. The next step is assessment, not a fre
 | Traces and process metrics | Tested in memory | `app/telemetry.py` uses an in-memory exporter. No OTLP. Counters and duration samples are in `app/observe.py`. Samples under 20 are labelled too small. |
 | Prompt versions | Implemented | `app/prompts.py` records id, version, and checksum. Document text is not stored. |
 | Deferred experiments | Planned | PostgreSQL, pgvector execution, Docker build, a local Langfuse server, and Azure files. Isolated, £0. See the decisions file. |
-| Docling, reranker, LiteLLM, Ollama inference, n8n, Presidio, hosted Langfuse, Redis | Not adopted | LiteLLM did not simplify the four-provider switch. Ollama is not installed here. n8n is out of this milestone. Langfuse is documented and was not started. |
+| Deployment files | Configuration only | Dockerfile, Compose, GitHub Actions, and Azure Terraform. Docker, Actions, and Terraform were not executed. See `docs/DEPLOYMENT_VERIFICATION.md`. |
+| n8n definition | Configuration only | `automation/n8n/mantis-audit.json`. The same steps were tested in Python. n8n was not started. |
+| Docling, reranker, LiteLLM, Ollama inference, Presidio, hosted Langfuse, Redis | Not adopted | LiteLLM did not simplify the four-provider switch. Ollama is not installed. Langfuse was not started. |

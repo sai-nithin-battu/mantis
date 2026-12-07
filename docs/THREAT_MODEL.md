@@ -77,6 +77,9 @@ There is no separate reviewer role and no second organisation.
 | MCP lists every audit | A client browses the job database | The server accepts one configured audit id. Repository mode returns that row's summary, verified findings, and page references. |
 | Telemetry leaves the machine | An exporter ships prompts to a collector | The tracer uses memory. OTLP is not configured. Span attributes are ids and stage names. |
 | Application caps treated as a spend cap | The process stops calling Groq, and the account is still billed for an earlier call | Process limits are not a provider budget. The Groq project still needs its own cap. |
+| Two writers on one SQLite file | Compose starts an API and a worker | The worker is a profile, and the runbook says one writer. A file lock covers migrations only. |
+| Secret in an image or a workflow export | A token is copied into the build | `.dockerignore` excludes `.env`. The n8n file references `$env`. The image was not built, so this is a file check. |
+| Azure sketch mistaken for a private network | Terraform exists | `enable_resources` defaults to false. Nothing was applied. The shared secret is still not employee identity. |
 
 ## Shared secret, user accounts, and RBAC
 

@@ -176,25 +176,25 @@ Hardware notes refer to a typical student laptop (8–16 GB RAM, no separate GPU
 
 | | |
 | --- | --- |
-| Problem | None. The workflow is three Python functions. |
-| Already solved? | `build_audit_graph` is the workflow. |
-| Benefit | A visual editor. |
-| Cost | A Node server and a second place where the audit logic can drift. |
-| Hardware | A few hundred MB. |
-| £0 | Self-hosted only. |
-| Decision | **Reject**. |
+| Problem | A visual runner for submit, poll, and classify. |
+| Already solved? | `app/workflow.py` performs those steps on the job API. The graph remains the audit itself. |
+| Benefit | An importable file for a later n8n. |
+| Cost | A Node server that was not started, and a second copy of the classification rules. |
+| Hardware | A few hundred MB if it were run. Docker is not installed here. |
+| £0 | The JSON file is free. A paid n8n account was not created. |
+| Decision | **Import file only.** `automation/n8n/mantis-audit.json` was not executed. The Python test is the evidence. |
 
 ## More Azure deployment files
 
 | | |
 | --- | --- |
-| Problem | The repo has AWS Terraform and no Azure equivalent, if a written Azure story is required. |
-| Already solved? | The application runs as one container. Azure is not required to audit a PDF on a laptop. |
-| Benefit | A second paper configuration. It does not fix retrieval isolation or the risk score. |
-| Cost | Files that can be mistaken for a live deployment. Applying them would break the £0 rule. |
-| Hardware | None, if they are only files. |
-| £0 | Files only. |
-| Decision | **Optional**, and only after the P0 code fixes. Do not provision. Prefer improving the existing Terraform comments over a second cloud. |
+| Problem | A written Azure option was requested. The previous Terraform file described unapplied AWS resources. |
+| Already solved? | The application runs locally without a cloud. |
+| Benefit | One Terraform sketch for Container Apps, identity, Key Vault, and private storage, switched off by default. |
+| Cost | Files that can be mistaken for a live deployment. Applying them would create billed resources. |
+| Hardware | None, while `enable_resources` is false. |
+| £0 | Files only. No subscription was used. |
+| Decision | **Design only.** `infra/terraform` replaced the active AWS sketch. Terraform was not installed, so the files are unvalidated. Do not apply them. |
 
 ## What to improve instead
 
