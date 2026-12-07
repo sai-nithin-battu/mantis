@@ -376,6 +376,16 @@ def _live() -> dict[str, Any]:
             }
             if isinstance(body, dict) and "confirmed_financial_total" in body:
                 row.update(_score(str(case["id"]), body))
+                row["findings"] = [
+                    {
+                        "state": item.get("finding_state"),
+                        "impact_confirmed": item.get("impact_confirmed"),
+                        "amount": (item.get("calculation") or {}).get("amount"),
+                        "effect": (item.get("calculation") or {}).get("effect"),
+                        "summary": item.get("summary"),
+                    }
+                    for item in body.get("discrepancies") or []
+                ]
             rows.append(row)
             if response.status_code >= 500:
                 break

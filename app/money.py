@@ -379,6 +379,18 @@ def _input_from_match(
     )
 
 
+def sole_hours_line(text: str) -> str | None:
+    """Return the only hours line on a page.
+
+    Zero lines and more than one line both return None. The caller does not
+    choose between them.
+    """
+    lines = [line.strip() for line in text.splitlines() if line.strip() and _HOURS.search(line)]
+    if len(lines) != 1:
+        return None
+    return lines[0]
+
+
 def calculation_for_finding(discrepancy: Discrepancy) -> FinancialCalculation | None:
     """Build calculator inputs from the finding's own citations.
 

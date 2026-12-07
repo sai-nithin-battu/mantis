@@ -473,6 +473,62 @@ def test_a_validated_rate_confirms_500_and_keeps_the_model_text_separate() -> No
     assert score == 40
 
 
+def test_the_only_hours_line_on_the_cited_invoice_page_is_used() -> None:
+    pages = [
+        {
+            "document_name": "invoice.pdf",
+            "page_number": 1,
+            "text": "Hourly rate billed: £140/hr.\nHours worked: 5",
+        },
+        {
+            "document_name": "policy.pdf",
+            "page_number": 1,
+            "text": "The contracted hourly rate is £100/hr.",
+        },
+    ]
+    finding = Discrepancy(
+        category="pricing",
+        severity="high",
+        summary="An hourly rate of £140 is billed against a stated rate of £100.",
+        citations=[
+            Citation(document_name="invoice.pdf", page_number=1, quote="Hourly rate billed: £140/hr."),
+            Citation(document_name="policy.pdf", page_number=1, quote="The contracted hourly rate is £100/hr."),
+        ],
+    )
+    checked, _score = verify_discrepancies(pages, [finding.model_dump()])
+    assert checked[0].impact_confirmed is True
+    assert checked[0].calculation is not None
+    assert checked[0].calculation.amount == "200.00"
+
+
+def test_two_hours_lines_are_not_chosen_for_the_model() -> None:
+    pages = [
+        {
+            "document_name": "invoice.pdf",
+            "page_number": 1,
+            "text": "Hourly rate billed: £140/hr.\nHours worked: 5\nHours worked: 9",
+        },
+        {
+            "document_name": "policy.pdf",
+            "page_number": 1,
+            "text": "The contracted hourly rate is £100/hr.",
+        },
+    ]
+    finding = Discrepancy(
+        category="pricing",
+        severity="high",
+        summary="An hourly rate of £140 is billed against a stated rate of £100.",
+        citations=[
+            Citation(document_name="invoice.pdf", page_number=1, quote="Hourly rate billed: £140/hr."),
+            Citation(document_name="policy.pdf", page_number=1, quote="The contracted hourly rate is £100/hr."),
+        ],
+    )
+    checked, _score = verify_discrepancies(pages, [finding.model_dump()])
+    assert checked[0].impact_confirmed is False
+    assert checked[0].calculation is not None
+    assert checked[0].calculation.amount is None
+
+
 def test_a_validated_rate_without_quantity_does_not_confirm_a_total() -> None:
     pages = [
         {

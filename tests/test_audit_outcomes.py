@@ -130,7 +130,11 @@ def test_auditor_schema_is_groq_strict_json() -> None:
     os.environ["GROQ_API_KEY"] = "not-a-real-key"
     try:
         model = build_model("aud_" + "ab" * 16)
-        assert auditor_output_options(model) == {"method": "json_schema", "strict": True}
+        assert auditor_output_options(model) == {
+        "method": "json_schema",
+        "strict": True,
+        "include_raw": True,
+    }
     finally:
         os.environ.pop("MANTIS_LIVE_INFERENCE", None)
         os.environ.pop("GROQ_API_KEY", None)
