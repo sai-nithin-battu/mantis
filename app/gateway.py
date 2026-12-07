@@ -104,7 +104,12 @@ def classify_failure(exc: BaseException) -> str:
         return "rate_limit"
     if status == 408 or "timeout" in text or "timed out" in text:
         return "timeout"
-    if "invalid structured" in text or "schema" in text:
+    if (
+        "invalid structured" in text
+        or "schema" in text
+        or "tool_use_failed" in text
+        or "json_validate_failed" in text
+    ):
         return "invalid_response"
     return "unavailable"
 
@@ -251,6 +256,22 @@ def _prepare_limited(model: Any, audit_id: str) -> Any:
 
     model.invoke = invoke  # type: ignore[method-assign]
     return model
+
+
+def enforce_token_budget(messages: Any) -> None:
+    """Refuse a hosted call that would pass the process token ceiling.
+
+    The estimate is prompt characters divided by four, plus the configured
+    output cap. It is checked against tokens already reported by the provider.
+    A missing usage report does not reset the total to zero.
+    """
+    from app.observe import measured_token_total
+
+    cap = _limit("MANTIS_MAX_PROCESS_TOKENS", 60_000)
+    output_cap = _limit("MANTIS_MAX_OUTPUT_TOKENS", 1024)
+    estimate = max(1, len(_message_text(messages)) // 4) + output_cap
+    if measured_token_total() + estimate > cap:
+        raise GatewayError("limit", "The process token budget has been reached.")
 
 
 def reserve_model_call(audit_id: str = "") -> None:

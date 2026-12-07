@@ -4,6 +4,17 @@ All notable changes to Mantis are recorded here. The format follows Keep a Chang
 
 Dates are in UTC.
 
+## 2.0.0-preview.2 - 2026-12-07
+
+Published pre-release: [v2.0.0-preview.2](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.2). This is not an independent or held-out evaluation.
+
+Frozen implementation for the live suite: `ce5b9ba7b36f9cbe4711904921850f489ed681bc`. Model `openai/gpt-oss-120b`. Auditor schema `auditor-batch-1`. Auditor prompt SHA-256 `d1721f4fbb06d7d5b578da8ec46d91d0303b03a8aabd020e05926f78a98613b7`. `reasoning_effort=low`. Retrieval `lexical`. `HF_HUB_OFFLINE=1`. Caps for that run: 20 chat completions, 40,000 provider-reported tokens, 512 output tokens.
+
+- Unresolved contract or billed-rate conflicts publish `financial_total_status=review` and a null total. A clean audit with no conflict stays `confirmed` with a null total.
+- A missing hours line is attached only when it sits beside the cited billed rate in the same invoice section, and a stray hours line in that section is not paired to another rate.
+- First live pass, 7 December 2026, 04:45 Europe/London, no later substitution: 7 of 7 cases accepted. Finding-level precision, recall, and F1 were 1.0 on 5 expected impact-confirmed amounts (0 false positives, 0 false negatives). Audit-status accuracy 7 of 7. Confirmed amounts: £200.00, no loss, £200.00 (not £900), withheld, no loss, £200.00 with 2 injection alerts, £400.00. Citation rate 1.0 on the six cases that evaluated citations; the clean invoice evaluated none, so its rate is null. Provider-reported tokens 11,215 across 14 requests, 0 requests with unavailable usage. Wall time 30.3 seconds, including the 3-second gaps. Expenditure £0.
+- Offline tests after the freeze: `201 passed, 3 skipped, 26 deselected` excluding embedding and external tests. Cached embedding tests: `26 passed`. PostgreSQL job-store test: `1 passed, 1 deselected`. Blocking gates passed. Image `mantis:ci` built locally and not published. `BENCHMARKS.md` was not changed.
+
 ## 2.0.0-preview.1 - 2026-12-07
 
 Published engineering preview on `main`: [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1). No cloud apply and no published image.

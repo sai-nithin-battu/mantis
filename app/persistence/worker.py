@@ -171,7 +171,19 @@ def _execute_job(
         for item in state.get("verified_discrepancies") or []:
             payload = item.model_dump() if hasattr(item, "model_dump") else dict(item)
             findings.append(payload)
-        repository.complete(job_id, scope.audit_id, findings, documents, owner=owner, fence=fence, url=url)
+        outcome = str(state.get("audit_outcome") or "completed")
+        if outcome not in {"completed", "incomplete", "degraded", "failed"}:
+            outcome = "incomplete"
+        repository.complete(
+            job_id,
+            scope.audit_id,
+            findings,
+            documents,
+            owner=owner,
+            fence=fence,
+            url=url,
+            audit_status=outcome,
+        )
     except Exception:
         try:
             outcome = repository.fail(job_id, "worker", owner=owner, fence=fence, url=url) if not beat.lost else "lost"

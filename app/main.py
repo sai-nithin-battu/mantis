@@ -39,7 +39,7 @@ from app import __version__
 from app.database import get_metrics, init_db, list_audits, save_audit
 from app.graph import load_project_env, quote_found_on_page, run_audit_pipeline
 from app.telemetry import traced
-from app.money import summarise_financial_total
+from app.money import publish_financial_total
 from app.logging_config import configure_logging
 from app.observe import (
     bind_audit_id,
@@ -66,7 +66,13 @@ from app.policy_index import (
     register_inflight,
     release_audit_index,
 )
-from app.schemas import AuditResponse, Discrepancy, EvidenceReference, RetrievalObservation
+from app.schemas import (
+    AuditResponse,
+    Discrepancy,
+    EvidenceReference,
+    ProviderFailureRecord,
+    RetrievalObservation,
+)
 from app.scope import AuditScope, new_audit_id
 
 configure_logging()
@@ -226,8 +232,11 @@ def _safe_filename(raw: str | None, index: int) -> str:
     return name[:180]
 
 
-def _verification_rate(pages: list[dict[str, Any]], discrepancies: list[Discrepancy]) -> float:
-    """Share of citations whose quotes were found on the named page."""
+def _verification_rate(pages: list[dict[str, Any]], discrepancies: list[Discrepancy]) -> float | None:
+    """Share of citations whose quotes were found on the named page.
+
+    Zero evaluated citations are not a perfect score. The rate stays absent.
+    """
     total = 0
     matched = 0
     for discrepancy in discrepancies:
@@ -236,8 +245,39 @@ def _verification_rate(pages: list[dict[str, Any]], discrepancies: list[Discrepa
             if quote_found_on_page(citation, pages):
                 matched += 1
     if total == 0:
-        return 1.0
+        return None
     return matched / total
+
+
+_OUTCOMES = frozenset({"completed", "incomplete", "failed", "degraded"})
+_EXECUTION_MODES = frozenset({"groq", "offline", "mock", "rejected"})
+_INCOMPLETE_MONEY = "The audit did not finish a review, so no financial total was confirmed."
+
+
+def _outcome(state: dict[str, Any]) -> str:
+    """Read the pipeline outcome. An unknown value is incomplete, not a clean audit."""
+    value = str(state.get("audit_outcome") or "")
+    if value in _OUTCOMES:
+        return value
+    if state.get("workflow_status") == "model_failed":
+        return "incomplete"
+    if state.get("workflow_status") == "failed":
+        return "failed"
+    if state.get("degraded"):
+        return "degraded"
+    return "completed"
+
+
+def _provider_failures(state: dict[str, Any]) -> list[ProviderFailureRecord]:
+    records: list[ProviderFailureRecord] = []
+    for item in state.get("provider_failures") or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            records.append(ProviderFailureRecord.model_validate(item))
+        except Exception:
+            continue
+    return records
 
 
 def _read_samples() -> list[tuple[str, bytes]]:
@@ -441,34 +481,43 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
             .isoformat()
             .replace("+00:00", "Z")
         )
+        outcome = _outcome(state)
+        finished = outcome in {"completed", "degraded"}
+        if finished:
+            money_total = publish_financial_total(discrepancies)
+            scoring_label = "confirmed" if outcome == "completed" else None
+            confirmed_risk = int(state.get("risk_score", 0))
+            citation_rate = _verification_rate(pages, discrepancies)
+        else:
+            money_total = (None, "not_applicable", _INCOMPLETE_MONEY)
+            scoring_label = None
+            confirmed_risk = None
+            citation_rate = None
+            discrepancies = []
+        mode = str(state.get("execution_mode") or "")
         audit = AuditResponse(
             audit_id=scope.audit_id,
-            status="completed",
+            status=outcome,  # type: ignore[arg-type]
             risk_score=int(state.get("risk_score", 0)),
-            confirmed_risk_score=int(state.get("risk_score", 0)),
+            confirmed_risk_score=confirmed_risk,
             unconfirmed_count=sum(
                 1
                 for item in discrepancies
                 if getattr(item, "finding_state", None) == "unverified"
             ),
-            scoring_label="confirmed",
-            confirmed_financial_total=(
-                money_total := summarise_financial_total(
-                    [
-                        item.calculation
-                        for item in discrepancies
-                        if getattr(item, "calculation", None) is not None
-                    ]
-                )
-            )[0],
+            scoring_label=scoring_label,  # type: ignore[arg-type]
+            confirmed_financial_total=money_total[0],
             financial_total_status=money_total[1],  # type: ignore[index]
             financial_total_reason=money_total[2],
             discrepancies=discrepancies,
             latency_ms=0,
-            citation_verification_rate=_verification_rate(pages, discrepancies),
+            citation_verification_rate=citation_rate,
             documents_analysed=[name for name, _payload in documents],
             security_alerts=[str(alert) for alert in state.get("security_alerts", [])],
             created_at=created_at,
+            execution_mode=mode if mode in _EXECUTION_MODES else None,  # type: ignore[arg-type]
+            degraded=bool(state.get("degraded", False)) or outcome == "degraded",
+            provider_failures=_provider_failures(state),
             retrieval_status=state.get("retrieval_status", "unavailable"),  # type: ignore[arg-type]
             retrieval_observations=[
                 RetrievalObservation.model_validate(item)
@@ -508,13 +557,23 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
         log_event("audit_persistence_completed", stage="persistence", outcome="ok")
         audit.latency_ms = elapsed_ms(started)
         save_audit(audit)
-        note_process("audits_succeeded")
-        log_event(
-            "audit_completed",
-            stage="api",
-            outcome="ok",
-            duration_ms=audit.latency_ms,
-        )
+        if finished:
+            note_process("audits_succeeded")
+            log_event(
+                "audit_completed",
+                stage="api",
+                outcome="ok",
+                duration_ms=audit.latency_ms,
+            )
+        else:
+            note_process("audits_failed")
+            log_event(
+                "audit_failed",
+                stage="api",
+                outcome=outcome,
+                error_category="provider",
+                duration_ms=audit.latency_ms,
+            )
         return audit
     finally:
         try:
@@ -574,14 +633,20 @@ async def create_audit(
     """Audit one or more uploaded PDFs and store the result."""
     response.headers["X-Mantis-Analysis"] = _analysis_mode()
     documents = await _read_uploads(files)
-    return await _audit_documents(documents)
+    audit = await _audit_documents(documents)
+    if audit.status in {"incomplete", "failed"}:
+        response.status_code = 200
+    return audit
 
 
 @app.post("/api/audit/sample", status_code=201)
 async def create_sample_audit(response: Response) -> AuditResponse:
     """Audit the bundled contract, invoice, and procurement policy."""
     response.headers["X-Mantis-Analysis"] = _analysis_mode()
-    return await _audit_documents(_read_samples())
+    audit = await _audit_documents(_read_samples())
+    if audit.status in {"incomplete", "failed"}:
+        response.status_code = 200
+    return audit
 
 
 @app.get("/api/audits")

@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS audits (
     status TEXT NOT NULL,
     risk_score INTEGER NOT NULL,
     discrepancy_count INTEGER NOT NULL,
-    citation_verification_rate REAL NOT NULL,
+    citation_verification_rate REAL,
     latency_ms INTEGER NOT NULL,
     documents_json TEXT NOT NULL,
     result_json TEXT NOT NULL,
@@ -86,6 +86,36 @@ def init_db() -> None:
     """Create the audits table if it does not already exist."""
     with get_connection() as connection:
         connection.execute(_CREATE_AUDITS)
+        _allow_missing_verification_rate(connection)
+
+
+def _allow_missing_verification_rate(connection: sqlite3.Connection) -> None:
+    """Let a stored rate be absent when no citation was evaluated.
+
+    SQLite cannot drop NOT NULL in place. Tables created before that change
+    are rebuilt. The JSON result is copied unchanged.
+    """
+    columns = list(connection.execute("PRAGMA table_info(audits)"))
+    rate = next((column for column in columns if column[1] == "citation_verification_rate"), None)
+    if rate is None or rate[3] == 0:
+        return
+    connection.execute("ALTER TABLE audits RENAME TO audits_rate_legacy")
+    connection.execute(_CREATE_AUDITS)
+    connection.execute(
+        """
+        INSERT INTO audits (
+            audit_id, status, risk_score, discrepancy_count,
+            citation_verification_rate, latency_ms, documents_json,
+            result_json, created_at
+        )
+        SELECT
+            audit_id, status, risk_score, discrepancy_count,
+            citation_verification_rate, latency_ms, documents_json,
+            result_json, created_at
+        FROM audits_rate_legacy
+        """
+    )
+    connection.execute("DROP TABLE audits_rate_legacy")
 
 
 def save_audit(audit: AuditResponse) -> None:
@@ -236,7 +266,9 @@ def get_metrics() -> AuditMetrics:
             legacy += 1
             continue
         latencies.append(float(row["latency_ms"] or 0))
-        rates.append(float(row["citation_verification_rate"] or 0))
+        rate = payload.get("citation_verification_rate")
+        if isinstance(rate, (int, float)) and not isinstance(rate, bool):
+            rates.append(float(rate))
         score = payload.get("confirmed_risk_score", payload.get("risk_score", 0))
         confirmed_scores.append(float(score or 0))
         found, review, money = _finding_counts(payload)
@@ -284,6 +316,7 @@ def get_metrics() -> AuditMetrics:
         confirmed_financial_calculations=confirmed_money,
         verification_note=(
             "Share of citations found on the named page for v2 audits. "
+            "Audits with no evaluated citations are left out of this average. "
             "This is not model accuracy."
         ),
     )

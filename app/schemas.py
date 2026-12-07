@@ -88,6 +88,30 @@ class RetrievalObservation(BaseModel):
     applicability: Literal["candidate"] = "candidate"
 
 
+class ProviderFailureRecord(BaseModel):
+    """One hosted failure with the provider message removed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    category: Literal[
+        "authentication",
+        "quota",
+        "rate_limit",
+        "timeout",
+        "unavailable",
+        "invalid_response",
+        "limit",
+        "provider",
+    ]
+    http_status: Optional[int] = Field(default=None, ge=100, le=599)
+    provider_code: Optional[str] = None
+    stage: Literal["extractor", "auditor", "pipeline"]
+    model: str
+    attempt: int = Field(ge=1, le=8)
+    retry_eligible: bool
+    provider_request_id: Optional[str] = None
+
+
 class EvidenceReference(BaseModel):
     """A page that was not sent to the model. The clause text is not included."""
 
@@ -104,7 +128,7 @@ class AuditResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     audit_id: str
-    status: Literal["completed", "failed"]
+    status: Literal["completed", "incomplete", "failed", "degraded"]
     risk_score: int = Field(ge=0, le=100)
     discrepancies: List[Discrepancy]
     latency_ms: int = Field(
@@ -114,7 +138,12 @@ class AuditResponse(BaseModel):
             "Stage timings are log fields, not this number."
         ),
     )
-    citation_verification_rate: float = Field(ge=0.0, le=1.0)
+    citation_verification_rate: Optional[float] = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Share of evaluated citations found on the named page. Absent when none were evaluated.",
+    )
     documents_analysed: List[str]
     security_alerts: List[str] = Field(default_factory=list)
     created_at: str
@@ -122,7 +151,7 @@ class AuditResponse(BaseModel):
     confirmed_risk_score: Optional[int] = Field(default=None, ge=0, le=100)
     unconfirmed_count: int = Field(default=0, ge=0)
     confirmed_financial_total: Optional[str] = None
-    financial_total_status: Optional[Literal["confirmed", "review"]] = None
+    financial_total_status: Optional[Literal["confirmed", "review", "not_applicable"]] = None
     financial_total_reason: Optional[str] = None
     retrieval_status: Literal["observed", "not_performed", "unavailable"] = "unavailable"
     retrieval_observations: List[RetrievalObservation] = Field(default_factory=list)
@@ -131,3 +160,6 @@ class AuditResponse(BaseModel):
     omitted_evidence: List[EvidenceReference] = Field(default_factory=list)
     context_token_estimate: Optional[int] = Field(default=None, ge=0)
     model_token_limit: Optional[int] = Field(default=None, ge=1)
+    execution_mode: Optional[Literal["groq", "offline", "mock", "rejected"]] = None
+    degraded: bool = False
+    provider_failures: List[ProviderFailureRecord] = Field(default_factory=list)

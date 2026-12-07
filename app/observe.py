@@ -39,6 +39,12 @@ _ALLOWED = frozenset(
         "fallback",
         "token_usage",
         "inference_requests",
+        "http_status",
+        "provider_code",
+        "model",
+        "attempt",
+        "retry_eligible",
+        "provider_request_id",
     }
 )
 _ERROR_CATEGORIES = frozenset(
@@ -197,10 +203,18 @@ def log_event(
     fallback: str | None = None,
     token_usage: str | None = None,
     inference_requests: int | None = None,
+    http_status: int | None = None,
+    provider_code: str | None = None,
+    model: str | None = None,
+    attempt: int | None = None,
+    retry_eligible: bool | None = None,
+    provider_request_id: str | None = None,
 ) -> None:
     """Write one structured event. The event name is the message.
 
     Fields that are not relevant are omitted. Exception text is not accepted.
+    Provider failures pass a category, status, code, model, attempt, retry
+    flag, and request id. They do not pass the provider message.
     """
     if error_category is not None and error_category not in _ERROR_CATEGORIES:
         error_category = "internal"
@@ -214,6 +228,12 @@ def log_event(
         "fallback": fallback,
         "token_usage": token_usage,
         "inference_requests": inference_requests,
+        "http_status": http_status,
+        "provider_code": provider_code,
+        "model": model,
+        "attempt": attempt,
+        "retry_eligible": retry_eligible,
+        "provider_request_id": provider_request_id,
     }
     payload = {
         key: sanitise(value)
@@ -301,6 +321,24 @@ def record_usage(usage: dict[str, Any] | None, *, provider: str) -> str:
         if isinstance(total_tokens, int):
             _PROCESS["total_tokens"] += total_tokens
     return "measured"
+
+
+def measured_token_total() -> int:
+    """Return provider-reported tokens accumulated in this process."""
+    with _LOCK:
+        return int(_PROCESS["total_tokens"])
+
+
+def usage_coverage() -> dict[str, int]:
+    """Count hosted calls that did and did not report token usage."""
+    with _LOCK:
+        requests = int(_PROCESS["inference_requests"])
+        reported = int(_PROCESS["inferences_with_usage"])
+    return {
+        "requests": requests,
+        "reported": reported,
+        "unavailable": max(0, requests - reported),
+    }
 
 
 def reset_process_metrics() -> None:

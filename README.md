@@ -2,7 +2,7 @@
 
 Mantis is a local financial-audit desk. It reads synthetic contracts, invoices, and procurement policies, proposes discrepancies, and confirms a monetary loss only when a quote is on the named page and a Decimal calculation supports it.
 
-The published engineering preview is [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1) on `main`. It is not a production release and it has no enterprise deployment. Hosted inference stayed off.
+The published engineering preview is [v2.0.0-preview.2](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.2) on `main`. [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1) remains in place. This is not a production release and it has no enterprise deployment.
 
 ## On this page
 
@@ -43,7 +43,7 @@ Mantis parses the PDFs, retrieves the policy clauses that belong to that audit, 
 | Container image `mantis:preview` and Compose with one API and one worker | Locally tested. The image was not published. |
 | PostgreSQL 16 as the job store, including backup restore | Locally tested. SQLite remains the default. |
 | n8n 1.76.1 synthetic audit on the Compose network | Locally tested. It does not send email or move money. |
-| Live Groq (`openai/gpt-oss-120b`, fallback `openai/gpt-oss-20b`) | Not validated. The code stays off unless `MANTIS_LIVE_INFERENCE=1` and a key are set. |
+| Live Groq (`openai/gpt-oss-120b`, fallback `openai/gpt-oss-20b`) | First pass on commit `ce5b9ba`, 7 December 2026: 7 of 7 synthetic cases accepted. Strict JSON schema. Conflicting rates published `financial_total_status=review`. Not a held-out evaluation. |
 | Pinecone, pgvector, and Ollama | Not validated. pgvector refuses to connect. |
 | Azure | Not validated. Terraform validate passed. Nothing was applied, and there is no blob-storage adapter. |
 
@@ -66,7 +66,7 @@ The default path is local SQLite and the offline rules reviewer. PostgreSQL 16 w
 | --- | --- |
 | Offline rules reviewer | Default. `GROQ_API_KEY` is unset. Findings come from closed rules, not from a hosted model. |
 | Scripted model | Tests replace the chat model. This checks the pipeline. It is not a quality score. |
-| Live Groq | Code exists. This release did not enable it. |
+| Live Groq | Off unless `MANTIS_LIVE_INFERENCE=1`, `MANTIS_PROVIDER=groq`, an allowlisted model, and `GROQ_API_KEY` are set. The image default leaves hosted inference off. |
 
 ## Install and run
 
@@ -97,6 +97,20 @@ Dense retrieval needs a prepared FastEmbed cache. The model id is `BAAI/bge-smal
 | `GROQ_API_KEY` | Read from the environment. It is not hard-coded. |
 
 Network exposure needs a long random `MANTIS_API_TOKEN`. That secret is shared by every caller. It is not a user identity.
+
+Offline checks used for this change:
+
+```bash
+PYTHONPATH=. python -m pytest -m "not embedding and not external"
+PYTHONPATH=. python -m evaluations.gates
+PYTHONPATH=. python scripts/live_validation.py --mock-failures
+```
+
+The live suite stays closed until a key is already in the environment. It does not print the key. It was not executed here.
+
+```bash
+MANTIS_LIVE_VALIDATION=1 PYTHONPATH=. python scripts/live_validation.py --live --confirm-free-tier
+```
 
 ```bash
 export HF_HUB_OFFLINE=1
