@@ -153,6 +153,8 @@ class AuditState(TypedDict, total=False):
     execution_mode: str
     inference_provider: str
     degraded: bool
+    audit_outcome: str
+    provider_failures: list[dict[str, Any]]
     prompt_id: str
     prompt_version: str
     prompt_checksum: str
@@ -836,23 +838,15 @@ def _record_inference(model: Any, response: Any, stage: str, started: float) -> 
     )
 
 
-def _invoke_model(model: Any, messages: Any, stage: str) -> Any:
+def _invoke_model(model: Any, messages: Any, stage: str, attempt: int = 1) -> Any:
     """Call the model and record failure or completion. The error text is dropped."""
     started = time.perf_counter()
     try:
         response = model.invoke(messages)
-    except Exception:
-        from app.observe import elapsed_ms, log_event, note_process
+    except Exception as exc:
+        from app.observe import elapsed_ms
 
-        note_process("provider_failures")
-        log_event(
-            "provider_failure",
-            stage=stage,
-            provider="groq",
-            outcome="error",
-            error_category="provider",
-            duration_ms=elapsed_ms(started),
-        )
+        _record_provider_failure(model, exc, stage, attempt, duration_ms=elapsed_ms(started))
         raise
     _record_inference(model, response, stage, started)
     return response
@@ -1111,9 +1105,13 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
         messages, packed = _auditor_messages(state, policy_clauses)
     attempts = int(state.get("model_attempts") or 0)
     model_failed = False
+    provider_failures: list[dict[str, Any]] = []
     context_limited = packed.character_limited
     context_incomplete = packed.incomplete
     try:
+        # LangChain's default is function calling, not Groq json_schema strict mode.
+        # The first live failure did not retain the provider error, so this call
+        # is unchanged until a later live run can compare the two methods.
         structured = llm.with_structured_output(DiscrepancyBatch)
         attempts += 1
         auditor_started = time.perf_counter()
@@ -1145,47 +1143,62 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
         log = _append_log(state, auditor_note)
     except Exception as exc:
         # The status line keeps the exception type only. Provider messages can echo request data.
-        from app.observe import log_event, note_process
+        from app.provider_errors import describe_provider_failure
 
-        note_process("provider_failures")
-        log_event(
-            "provider_failure",
-            stage="auditor",
-            provider="groq",
-            outcome="error",
-            error_category="provider",
-        )
-        log = _append_log(
-            state,
-            "Auditor: structured output failed "
-            f"({exc.__class__.__name__}). Fell back to JSON parsing.",
-        )
-        try:
-            attempts += 1
-            if attempts > 2:
-                raise RuntimeError("model attempt limit")
-            response = _invoke_model(
-                llm,
-                [*messages, HumanMessage(content=_JSON_FALLBACK_INSTRUCTION)],
-                "auditor",
-            )
-            from app.telemetry import span as _validation_span
-
-            with _validation_span("structured.validation", audit_id=str(state.get("audit_id") or "")):
-                discrepancies, skipped = parse_discrepancy_payload(_message_text(response))
-            fallback_note = (
-                f"Auditor: JSON fallback produced {len(discrepancies)} discrepancy(ies)."
-            )
-            if skipped:
-                fallback_note += f" Skipped {skipped} item(s) that did not match the schema."
-            log.append(fallback_note)
-        except Exception as fallback_exc:
+        record = _record_provider_failure(llm, exc, "auditor", max(attempts, 1))
+        provider_failures.append(record)
+        if record["category"] in {"authentication", "quota", "limit"}:
             discrepancies = []
             model_failed = True
-            log.append(
-                "Auditor: JSON fallback could not be parsed "
-                f"({fallback_exc.__class__.__name__}). No discrepancies were recorded."
+            log = _append_log(
+                state,
+                "Auditor: structured output failed "
+                f"({exc.__class__.__name__}, {record['category']}). "
+                "No further model attempt was made.",
             )
+        else:
+            log = _append_log(
+                state,
+                "Auditor: structured output failed "
+                f"({exc.__class__.__name__}, {record['category']}). Fell back to JSON parsing.",
+            )
+            try:
+                attempts += 1
+                if attempts > 2:
+                    raise RuntimeError("model attempt limit")
+                response = _invoke_model(
+                    llm,
+                    [*messages, HumanMessage(content=_JSON_FALLBACK_INSTRUCTION)],
+                    "auditor",
+                    attempts,
+                )
+                from app.telemetry import span as _validation_span
+
+                with _validation_span("structured.validation", audit_id=str(state.get("audit_id") or "")):
+                    discrepancies, skipped = parse_discrepancy_payload(_message_text(response))
+                fallback_note = (
+                    f"Auditor: JSON fallback produced {len(discrepancies)} discrepancy(ies)."
+                )
+                if skipped:
+                    fallback_note += f" Skipped {skipped} item(s) that did not match the schema."
+                log.append(fallback_note)
+            except Exception as fallback_exc:
+                from app.provider_errors import describe_provider_failure
+
+                fallback = describe_provider_failure(
+                    fallback_exc,
+                    stage="auditor",
+                    model=str(getattr(llm, "active_model", "") or "unknown"),
+                    attempt=max(attempts, 1),
+                )
+                provider_failures.append(fallback)
+                discrepancies = []
+                model_failed = True
+                log.append(
+                    "Auditor: JSON fallback could not be parsed "
+                    f"({fallback_exc.__class__.__name__}, {fallback['category']}). "
+                    "No discrepancies were recorded."
+                )
 
     from app.prompts import AUDITOR_ID, describe
 
@@ -1216,8 +1229,52 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
         "model_attempts": attempts,
         "node_visits": int(state.get("node_visits") or 0) + 1,
         "workflow_status": "model_failed" if model_failed else "auditing",
+        "audit_outcome": _audit_outcome(model_failed, bool(getattr(llm, "degraded", False))),
+        "provider_failures": provider_failures,
         "status_log": log,
     }
+
+
+def _audit_outcome(model_failed: bool, degraded: bool) -> str:
+    """Separate a finished review from a failed auditor and a rules fallback."""
+    if model_failed:
+        return "incomplete"
+    if degraded:
+        return "degraded"
+    return "completed"
+
+
+def _record_provider_failure(
+    model: Any,
+    exc: BaseException,
+    stage: str,
+    attempt: int,
+    duration_ms: int | None = None,
+) -> dict[str, Any]:
+    """Log one sanitised provider failure and return the same record."""
+    from app.observe import log_event, note_process
+    from app.provider_errors import describe_provider_failure
+
+    model_name = str(getattr(model, "active_model", "") or "unknown")
+    record = describe_provider_failure(exc, stage=stage, model=model_name, attempt=attempt)
+    category = record["category"]
+    error_category = category if category in {"authentication", "limit"} else "provider"
+    note_process("provider_failures")
+    log_event(
+        "provider_failure",
+        stage=stage,
+        provider=str(getattr(model, "provider", "") or "groq"),
+        outcome="error",
+        error_category=error_category,
+        duration_ms=duration_ms,
+        http_status=record["http_status"],
+        provider_code=record["provider_code"],
+        model=record["model"],
+        attempt=record["attempt"],
+        retry_eligible=record["retry_eligible"],
+        provider_request_id=record["provider_request_id"],
+    )
+    return record
 
 
 def verifier_node(state: AuditState) -> dict[str, Any]:
@@ -1323,6 +1380,7 @@ def insufficient_node(state: AuditState) -> dict[str, Any]:
     """Stop when the upload has no readable text. No model call is made here."""
     return {
         "workflow_status": "insufficient_evidence",
+        "audit_outcome": "incomplete",
         "raw_discrepancies": [],
         "verified_discrepancies": [],
         "risk_score": 0,
@@ -1383,6 +1441,7 @@ def terminal_node(state: AuditState) -> dict[str, Any]:
     """Stop a run that has already taken too many steps."""
     return {
         "workflow_status": "failed",
+        "audit_outcome": "failed",
         "execution_error": "step_limit",
         "node_visits": int(state.get("node_visits") or 0) + 1,
         "status_log": _append_log(state, "Workflow: stopped because the step limit was reached."),

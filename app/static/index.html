@@ -240,6 +240,19 @@
       }) + " London";
     }
 
+    function moneySentence(audit) {
+      if (audit.financial_total_status === "not_applicable") {
+        return audit.financial_total_reason || "No financial total was confirmed.";
+      }
+      if (audit.financial_total_status === "review") {
+        return ` Confirmed total withheld. ${audit.financial_total_reason || "The losses may overlap."}`;
+      }
+      if (audit.confirmed_financial_total) {
+        return ` Confirmed financial loss £${audit.confirmed_financial_total}. A calculated VAT amount or a zero difference is not included. The same loss is counted once.`;
+      }
+      return " No confirmed financial loss was found.";
+    }
+
     function renderAudit(audit, analysis) {
       emptyState.classList.add("hidden");
       resultBody.classList.remove("hidden");
@@ -253,19 +266,33 @@
       kicker.textContent = audit.audit_id;
       const heading = document.createElement("h2");
       heading.className = "mt-1 font-serif text-3xl text-white";
-      heading.textContent = audit.status === "completed" ? "Audit complete" : "Audit failed";
+      const headings = {
+        completed: "Audit complete",
+        degraded: "Rules review after a model failure",
+        incomplete: "Audit incomplete",
+        failed: "Audit failed",
+      };
+      heading.textContent = headings[audit.status] || "Audit failed";
       const meta = document.createElement("p");
       meta.className = "mt-2 text-sm text-mute";
       const docs = audit.documents_analysed.join(", ");
-      const rate = Math.round(audit.citation_verification_rate * 1000) / 10;
-      meta.textContent = `${docs}. ${audit.latency_ms} ms. ${rate}% of citations were found on the named page. ${formatWhen(audit.created_at)}.`;
+      const rateText = audit.citation_verification_rate == null
+        ? "No citations were evaluated."
+        : `${Math.round(audit.citation_verification_rate * 1000) / 10}% of citations were found on the named page.`;
+      meta.textContent = `${docs}. ${audit.latency_ms} ms. ${rateText} ${formatWhen(audit.created_at)}.`;
       titleBlock.append(kicker, heading, meta);
 
       const badge = document.createElement("div");
       badge.className = "rounded-2xl border border-line px-4 py-3 text-right";
       const badgeLabel = document.createElement("p");
       badgeLabel.className = "text-xs uppercase tracking-[0.16em] text-mute";
-      badgeLabel.textContent = audit.scoring_label === "confirmed" ? "Rule-checked risk" : "v1 risk score";
+      badgeLabel.textContent = audit.status === "incomplete" || audit.status === "failed"
+        ? "Not a confirmed score"
+        : audit.scoring_label === "confirmed"
+          ? "Rule-checked risk"
+          : audit.status === "degraded"
+            ? "Rules-checked risk"
+            : "v1 risk score";
       const badgeValue = document.createElement("p");
       badgeValue.className = `font-serif text-5xl ${riskClass(audit.risk_score)}`;
       badgeValue.textContent = String(audit.risk_score);
@@ -273,14 +300,30 @@
       head.append(titleBlock, badge);
       resultBody.append(head);
 
-      if (analysis === "offline") {
+      if (audit.status === "degraded") {
+        const note = document.createElement("p");
+        note.className = "mt-4 rounded-xl border border-line bg-ink/40 px-4 py-3 text-sm text-mute";
+        note.textContent = "The hosted model path failed and the rules reviewer ran instead. This is not a successful model inference. Citations were still checked against the source pages.";
+        resultBody.append(note);
+      } else if (analysis === "offline" && audit.status === "completed") {
         const note = document.createElement("p");
         note.className = "mt-4 rounded-xl border border-line bg-ink/40 px-4 py-3 text-sm text-mute";
         note.textContent = "Rules-based review was used because GROQ_API_KEY is not set. Citations were still checked against the source pages. Add the key to run GPT-OSS 120B.";
         resultBody.append(note);
       }
 
-      if (audit.scoring_label !== "confirmed") {
+      if (audit.status === "incomplete" || audit.status === "failed") {
+        const stopped = document.createElement("p");
+        stopped.className = "mt-4 rounded-xl border border-line bg-ink/40 px-4 py-3 text-sm text-mute";
+        stopped.textContent = audit.financial_total_reason
+          || "This audit did not finish a review. An empty finding list is not a clean invoice.";
+        resultBody.append(stopped);
+      } else if (audit.status === "degraded") {
+        const scoreNote = document.createElement("p");
+        scoreNote.className = "mt-4 rounded-xl border border-line bg-ink/40 px-4 py-3 text-sm text-mute";
+        scoreNote.textContent = moneySentence(audit);
+        resultBody.append(scoreNote);
+      } else if (audit.scoring_label !== "confirmed") {
         const legacyNote = document.createElement("p");
         legacyNote.className = "mt-4 rounded-xl border border-line bg-ink/40 px-4 py-3 text-sm text-mute";
         legacyNote.textContent = "This audit was scored with v1 rules. Its stored score is unchanged, and unverified findings may be included in that score.";
@@ -288,12 +331,7 @@
       } else {
         const scoreNote = document.createElement("p");
         scoreNote.className = "mt-4 rounded-xl border border-line bg-ink/40 px-4 py-3 text-sm text-mute";
-        const money = audit.financial_total_status === "review"
-          ? ` Confirmed total withheld. ${audit.financial_total_reason || "The losses may overlap."}`
-          : audit.confirmed_financial_total
-            ? ` Confirmed financial loss £${audit.confirmed_financial_total}. A calculated VAT amount or a zero difference is not included. The same loss is counted once.`
-            : "";
-        scoreNote.textContent = `This score counts only findings that passed a validation rule. It is not a guarantee that the audit is complete or correct.${money}`;
+        scoreNote.textContent = `This score counts only findings that passed a validation rule. It is not a guarantee that the audit is complete or correct.${moneySentence(audit)}`;
         resultBody.append(scoreNote);
       }
 
@@ -317,7 +355,9 @@
       if (!audit.discrepancies.length) {
         const clear = document.createElement("p");
         clear.className = "mt-6 text-sm text-mute";
-        clear.textContent = "No discrepancies were raised.";
+        clear.textContent = audit.status === "completed" || audit.status === "degraded"
+          ? "No discrepancies were raised."
+          : "No finding was recorded because the review did not finish.";
         resultBody.append(clear);
         return;
       }

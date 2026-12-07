@@ -200,11 +200,16 @@ def complete(
     owner: str,
     fence: int,
     url: str | None = None,
+    audit_status: str = "completed",
 ) -> None:
     """Store the audit and mark the job completed in one transaction.
 
     The owner and fence must match the current lease. A worker whose lease
     expired, or who lost the job to a later attempt, cannot write.
+
+    The job state ``completed`` means the worker published a record. The
+    audit status carries the review outcome, which may be incomplete,
+    degraded, or failed. A published failure is not queued again.
     """
     with session_scope(url) as session:
         job = session.get(Job, job_id)
@@ -214,13 +219,14 @@ def complete(
         if session.scalar(select(StoredAudit.id).where(StoredAudit.job_id == job_id)) is not None:
             raise FenceError("This job already has a stored audit.")
         _require(job.state, "completed")
-        audit = StoredAudit(id=audit_id, job_id=job_id, status="completed")
+        published_status = audit_status if audit_status in {"completed", "incomplete", "degraded", "failed"} else "incomplete"
+        audit = StoredAudit(id=audit_id, job_id=job_id, status=published_status)
         session.add(audit)
         session.flush()
         for name, role in documents or []:
             session.add(StoredDocument(audit_id=audit_id, document_name=name[:300], role=role))
         session.add(StoredReview(audit_id=audit_id, status="pending"))
-        session.add(StoredEvent(audit_id=audit_id, name="completed"))
+        session.add(StoredEvent(audit_id=audit_id, name=published_status))
         for finding in findings:
             row = StoredFinding(
                 audit_id=audit_id,
