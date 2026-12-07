@@ -1,0 +1,80 @@
+{
+  "name": "Mantis synthetic audit",
+  "nodes": [
+    {
+      "id": "submit",
+      "name": "Submit synthetic invoice",
+      "type": "n8n-nodes-base.httpRequest",
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.MANTIS_BASE_URL}}/api/jobs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {"name": "Authorization", "value": "=Bearer {{$env.MANTIS_API_TOKEN}}"},
+            {"name": "Idempotency-Key", "value": "={{$json.idempotency_key}}"}
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data"
+      }
+    },
+    {
+      "id": "poll",
+      "name": "Poll job status",
+      "type": "n8n-nodes-base.httpRequest",
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.MANTIS_BASE_URL}}/api/jobs/{{$json.id}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {"name": "Authorization", "value": "=Bearer {{$env.MANTIS_API_TOKEN}}"}
+          ]
+        }
+      }
+    },
+    {
+      "id": "wait",
+      "name": "Bound the wait",
+      "type": "n8n-nodes-base.wait",
+      "parameters": {"amount": 2, "unit": "seconds"}
+    },
+    {
+      "id": "classify",
+      "name": "Classify the result",
+      "type": "n8n-nodes-base.code",
+      "parameters": {
+        "jsCode": "const state = $json.state;\nconst polls = ($json.polls || 0) + 1;\nif (polls > 5 && state !== 'completed' && state !== 'failed') {\n  return [{json: {classification: 'interrupted', state, polls}}];\n}\nif (state === 'failed') {\n  return [{json: {classification: 'failed', state, polls}}];\n}\nconst findings = $json.findings || [];\nconst unverified = findings.filter(item => item.finding_state !== 'verified');\nif (state !== 'completed' || unverified.length || findings.length === 0) {\n  return [{json: {classification: 'human_review', state, polls, channel: 'local-record'}}];\n}\nreturn [{json: {classification: 'completed', state, polls}}];"
+      }
+    },
+    {
+      "id": "review",
+      "name": "Human-review record",
+      "type": "n8n-nodes-base.set",
+      "parameters": {"mode": "manual"}
+    },
+    {
+      "id": "done",
+      "name": "Completion record",
+      "type": "n8n-nodes-base.set",
+      "parameters": {"mode": "manual"}
+    }
+  ],
+  "connections": {
+    "Submit synthetic invoice": {"main": [[{"node": "Poll job status", "type": "main", "index": 0}]]},
+    "Poll job status": {"main": [[{"node": "Classify the result", "type": "main", "index": 0}]]},
+    "Bound the wait": {"main": [[{"node": "Poll job status", "type": "main", "index": 0}]]},
+    "Classify the result": {
+      "main": [[
+        {"node": "Human-review record", "type": "main", "index": 0},
+        {"node": "Completion record", "type": "main", "index": 0}
+      ]]
+    }
+  },
+  "settings": {"executionOrder": "v1"},
+  "meta": {
+    "executed": false,
+    "note": "Import only. Credentials come from the n8n environment. This file was not executed."
+  }
+}
