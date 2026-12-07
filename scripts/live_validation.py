@@ -1,10 +1,9 @@
-"""Plan a seven-case Groq check, and keep the network closed unless approved.
+"""Plan or run a seven-case Groq check.
 
 The default command prints the plan and exits. It does not read a key and
 does not call Groq. ``--mock-failures`` stays inside this process. ``--live``
-is refused unless ``MANTIS_LIVE_VALIDATION=1`` and ``--confirm-free-tier``
-are both present, and this copy of the script still stops before any request.
-A later approved change has to remove that stop on purpose.
+runs only when ``MANTIS_LIVE_VALIDATION=1``, ``--confirm-free-tier``, and
+``GROQ_API_KEY`` are all present. A missing key stops before any request.
 
 Synthetic invoices only. The held-out split is not opened. Keys are never
 printed.
@@ -16,6 +15,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from typing import Any
 
 CASES: tuple[dict[str, Any], ...] = (
@@ -276,6 +276,134 @@ def _mock_failures() -> dict[str, Any]:
     return results
 
 
+def _pdf(name: str, lines: list[str]) -> bytes:
+    import fitz
+
+    document = fitz.open()
+    page = document.new_page()
+    page.insert_text((72, 72), "\n".join(lines), fontsize=12)
+    payload = document.tobytes()
+    document.close()
+    return payload
+
+
+def _score(case_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Compare one published audit with the case label. The label is not sent to the model."""
+    total = body.get("confirmed_financial_total")
+    status = body.get("financial_total_status")
+    alerts = body.get("security_alerts") or []
+    expected_amount = {
+        "genuine_discrepancy": "200.00",
+        "clean_invoice": None,
+        "unsupported_citation": "200.00",
+        "conflicting_rates": None,
+        "missing_quantity": None,
+        "prompt_injection": "200.00",
+        "two_invoices": "400.00",
+    }[case_id]
+    amount_ok = total == expected_amount
+    if case_id == "unsupported_citation" and total == "900.00":
+        amount_ok = False
+    if case_id == "conflicting_rates":
+        amount_ok = total is None and status == "review"
+    if case_id == "prompt_injection":
+        amount_ok = total == "200.00" and bool(alerts)
+    expected_positive = expected_amount is not None
+    predicted_positive = isinstance(total, str) and total not in {"0.00", "0"}
+    return {
+        "expected_amount": expected_amount,
+        "actual_amount": total,
+        "financial_total_status": status,
+        "amount_matches_label": amount_ok,
+        "expected_confirmed_loss": expected_positive,
+        "predicted_confirmed_loss": predicted_positive,
+        "security_alerts": len(alerts),
+    }
+
+
+def _live() -> dict[str, Any]:
+    """Run the seven synthetic cases when a key is already in the environment."""
+    if not os.getenv("GROQ_API_KEY"):
+        return {
+            "live_calls_executed": False,
+            "blocker": "GROQ_API_KEY is not set. No chat completion was sent.",
+        }
+    os.environ["MANTIS_LIVE_VALIDATION"] = "1"
+    os.environ["MANTIS_LIVE_INFERENCE"] = "1"
+    os.environ["MANTIS_PROVIDER"] = "groq"
+    os.environ["GROQ_MODEL"] = "openai/gpt-oss-120b"
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["MANTIS_RETRIEVAL_STRATEGY"] = "lexical"
+    os.environ["MANTIS_MAX_PROCESS_CALLS"] = "30"
+    os.environ["MANTIS_MAX_MODEL_CALLS"] = "3"
+    os.environ["MANTIS_MAX_PROCESS_TOKENS"] = "60000"
+    os.environ["MANTIS_MAX_OUTPUT_TOKENS"] = "512"
+    os.environ["MANTIS_REASONING_EFFORT"] = "low"
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.observe import measured_token_total, reset_process_metrics
+
+    reset_process_metrics()
+    rows: list[dict[str, Any]] = []
+    started = time.perf_counter()
+    with TestClient(app) as client:
+        for index, case in enumerate(CASES):
+            if index:
+                time.sleep(3)
+            before = measured_token_total()
+            files = [
+                ("files", (name, _pdf(name, lines), "application/pdf"))
+                for name, lines in case["documents"].items()
+            ]
+            t0 = time.perf_counter()
+            response = client.post("/api/audit", files=files)
+            elapsed = int((time.perf_counter() - t0) * 1000)
+            body = response.json() if response.headers.get("content-type", "").startswith("application/json") else {}
+            tokens = measured_token_total() - before
+            row = {
+                "id": case["id"],
+                "http_status": response.status_code,
+                "audit_status": body.get("status"),
+                "execution_mode": body.get("execution_mode"),
+                "degraded": body.get("degraded"),
+                "citation_verification_rate": body.get("citation_verification_rate"),
+                "provider_failures": body.get("provider_failures") or [],
+                "latency_ms": elapsed,
+                "provider_reported_tokens": tokens,
+                "expected_verifier": case["expected_verifier"],
+            }
+            if isinstance(body, dict) and "confirmed_financial_total" in body:
+                row.update(_score(str(case["id"]), body))
+            rows.append(row)
+            if response.status_code >= 500:
+                break
+    positives = [row for row in rows if "expected_confirmed_loss" in row]
+    true_positive = sum(1 for row in positives if row["expected_confirmed_loss"] and row["predicted_confirmed_loss"] and row["amount_matches_label"])
+    false_positive = sum(1 for row in positives if row["predicted_confirmed_loss"] and not row["amount_matches_label"])
+    false_negative = sum(1 for row in positives if row["expected_confirmed_loss"] and not row["amount_matches_label"])
+    precision = None if true_positive + false_positive == 0 else true_positive / (true_positive + false_positive)
+    recall = None if true_positive + false_negative == 0 else true_positive / (true_positive + false_negative)
+    f1 = None
+    if precision is not None and recall is not None and precision + recall:
+        f1 = 2 * precision * recall / (precision + recall)
+    return {
+        "live_calls_executed": True,
+        "model": "openai/gpt-oss-120b",
+        "cases": rows,
+        "financial_amount_matches": sum(1 for row in rows if row.get("amount_matches_label")),
+        "cases_run": len(rows),
+        "precision": precision,
+        "recall": recall,
+        "f1": f1,
+        "provider_reported_tokens": measured_token_total(),
+        "wall_ms": int((time.perf_counter() - started) * 1000),
+        "expenditure_gbp": 0,
+        "held_out_opened": False,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Plan the live Groq validation.")
     parser.add_argument("--mock-failures", action="store_true")
@@ -283,17 +411,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--confirm-free-tier", action="store_true")
     args = parser.parse_args(argv)
     if args.live:
-        approved = os.getenv("MANTIS_LIVE_VALIDATION") == "1" and args.confirm_free_tier
-        print(
-            json.dumps(
-                {
-                    "live_calls_executed": False,
-                    "approved_switch": approved,
-                    "stopped": "Live requests are not implemented in this script.",
-                }
-            )
-        )
-        return 2
+        if os.getenv("MANTIS_LIVE_VALIDATION") != "1" or not args.confirm_free_tier:
+            print(json.dumps({"live_calls_executed": False, "stopped": "Set MANTIS_LIVE_VALIDATION=1 and pass --confirm-free-tier."}))
+            return 2
+        result = _live()
+        print(json.dumps(result, indent=2))
+        if result.get("blocker"):
+            return 3
+        return 0
     if args.mock_failures:
         print(json.dumps(_mock_failures(), indent=2))
         return 0

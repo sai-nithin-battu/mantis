@@ -323,6 +323,12 @@ def record_usage(usage: dict[str, Any] | None, *, provider: str) -> str:
     return "measured"
 
 
+def measured_token_total() -> int:
+    """Return provider-reported tokens accumulated in this process."""
+    with _LOCK:
+        return int(_PROCESS["total_tokens"])
+
+
 def reset_process_metrics() -> None:
     """Clear in-process counters. Tests use this. It does not touch SQLite."""
     with _LOCK:

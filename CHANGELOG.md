@@ -4,6 +4,16 @@ All notable changes to Mantis are recorded here. The format follows Keep a Chang
 
 Dates are in UTC.
 
+## Unreleased
+
+Local development on `cursor/live-validation-plan-5981`. Not tagged and not pushed.
+
+- The hosted auditor asks Groq for strict JSON schema (`method=json_schema`, `strict=true`) on a small finding object. The model does not set verification, review state, or the Decimal calculation.
+- `reasoning_effort` defaults to `low` on ChatGroq. `MANTIS_REASONING_EFFORT=off` leaves it unset.
+- `tool_use_failed` and `json_validate_failed` are `invalid_response`. They are not retried as an outage and they do not switch to the 20B model.
+- A process token ceiling (`MANTIS_MAX_PROCESS_TOKENS`, default 60,000) refuses the next hosted call when the character estimate plus reported tokens would pass it.
+- Offline regression on 7 December 2026: `194 passed, 3 skipped, 26 deselected` with `pytest -m "not embedding and not external"`. Blocking gates passed. The seven-case live suite did not run because `GROQ_API_KEY` was absent. Expenditure for this change: £0.
+
 ## 2.0.0-preview.1 - 2026-12-07
 
 Published engineering preview on `main`: [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1). No cloud apply and no published image.

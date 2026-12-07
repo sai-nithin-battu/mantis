@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -10,8 +11,6 @@ from typing import Any
 import fitz
 import pytest
 from fastapi.testclient import TestClient
-from langchain_core.utils.function_calling import convert_to_openai_tool
-
 from app.database import get_metrics, init_db
 from app.gateway import GatewayError, note_hosted_failure, reserve_model_call, reset_for_tests
 from app.graph import DiscrepancyBatch
@@ -100,16 +99,43 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     reset_for_tests()
 
 
-def test_tool_schema_is_not_groq_strict_mode() -> None:
-    """The live path sends LangChain function-calling parameters.
+def test_auditor_schema_is_groq_strict_json() -> None:
+    """The hosted auditor asks for strict JSON schema, not a tool call."""
+    from langchain_core.utils.function_calling import convert_to_json_schema
 
-    Groq strict mode requires every property to be required and every object
-    to set additionalProperties false. This schema does neither at the root.
-    That mismatch is not evidence for the discarded provider error.
-    """
-    parameters = convert_to_openai_tool(DiscrepancyBatch)["function"]["parameters"]
-    assert parameters.get("additionalProperties") is not False
-    assert "discrepancies" not in set(parameters.get("required") or [])
+    from app.graph import AuditorBatch, auditor_output_options
+    from app.gateway import build_model, reset_for_tests
+
+    schema = convert_to_json_schema(AuditorBatch, strict=True)
+
+    def walk(node: object) -> None:
+        if not isinstance(node, dict):
+            return
+        properties = node.get("properties")
+        if isinstance(properties, dict):
+            assert node.get("additionalProperties") is False
+            assert set(properties) <= set(node.get("required") or [])
+            for child in properties.values():
+                walk(child)
+        items = node.get("items")
+        if isinstance(items, dict):
+            walk(items)
+        for child in node.get("anyOf") or []:
+            walk(child)
+
+    walk(schema)
+    reset_for_tests()
+    os.environ["MANTIS_PROVIDER"] = "groq"
+    os.environ["MANTIS_LIVE_INFERENCE"] = "1"
+    os.environ["GROQ_API_KEY"] = "not-a-real-key"
+    try:
+        model = build_model("aud_" + "ab" * 16)
+        assert auditor_output_options(model) == {"method": "json_schema", "strict": True}
+    finally:
+        os.environ.pop("MANTIS_LIVE_INFERENCE", None)
+        os.environ.pop("GROQ_API_KEY", None)
+        os.environ["MANTIS_PROVIDER"] = "offline"
+        reset_for_tests()
 
 
 def test_zero_evaluated_citations_have_no_rate() -> None:
@@ -294,6 +320,30 @@ def test_published_job_keeps_an_incomplete_audit_status(tmp_path: Path, monkeypa
     assert published["status"] == "incomplete"
     assert repository.get_job(view["id"], url=url)["state"] == "completed"
     reset_engines()
+
+
+def test_tool_use_failed_is_not_retried_as_an_outage() -> None:
+    from app.gateway import classify_failure
+
+    class _Failure(Exception):
+        status_code = 400
+
+    failure = _Failure("tool_use_failed")
+    assert classify_failure(failure) == "invalid_response"
+
+
+def test_token_budget_stops_before_another_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.gateway import GatewayError, enforce_token_budget
+    from app.observe import record_usage, reset_process_metrics
+
+    reset_process_metrics()
+    monkeypatch.setenv("MANTIS_MAX_PROCESS_TOKENS", "100")
+    monkeypatch.setenv("MANTIS_MAX_OUTPUT_TOKENS", "32")
+    record_usage({"input_tokens": 80, "output_tokens": 10, "total_tokens": 90}, provider="groq")
+    with pytest.raises(GatewayError) as raised:
+        enforce_token_budget("x" * 80)
+    assert raised.value.failure == "limit"
+    reset_process_metrics()
 
 
 def test_direct_quota_note_opens_the_circuit() -> None:

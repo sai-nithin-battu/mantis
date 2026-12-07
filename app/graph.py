@@ -17,7 +17,7 @@ import re
 import time
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
 from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -160,8 +160,38 @@ class AuditState(TypedDict, total=False):
     prompt_checksum: str
 
 
+class AuditorCitation(BaseModel):
+    """A quote the model claims is on a source page. The verifier checks it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    document_name: str
+    page_number: int = Field(ge=1)
+    quote: str
+
+
+class AuditorFinding(BaseModel):
+    """One proposed finding. Money, verification, and review state are not model fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    category: Literal["pricing", "terms", "policy_violation", "missing_clause", "other"]
+    severity: Literal["high", "medium", "low"]
+    summary: str
+    financial_impact: str | None
+    citations: list[AuditorCitation]
+
+
+class AuditorBatch(BaseModel):
+    """The only object the hosted auditor is asked to return."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    discrepancies: list[AuditorFinding]
+
+
 class DiscrepancyBatch(BaseModel):
-    """Wrapper so the auditor returns many discrepancies in one response."""
+    """Wrapper so a parsed JSON reply can still carry full discrepancy objects."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -213,6 +243,9 @@ def _build_groq(model: str, api_key: str) -> ChatGroq:
         timeout = float(raw_timeout)
     except ValueError:
         timeout = 30.0
+    effort = (os.getenv("MANTIS_REASONING_EFFORT") or "low").strip().lower()
+    if effort in {"", "none", "off"}:
+        effort = None
     return ChatGroq(
         model=model,
         groq_api_key=api_key,
@@ -220,6 +253,7 @@ def _build_groq(model: str, api_key: str) -> ChatGroq:
         max_retries=0,
         request_timeout=timeout,
         max_tokens=output_limit,
+        reasoning_effort=effort,
     )
 
 
@@ -236,8 +270,9 @@ class _StructuredFallback:
         )
 
     def invoke(self, messages: Any, **kwargs: Any) -> Any:
-        from app.gateway import note_hosted_failure, reserve_model_call
+        from app.gateway import enforce_token_budget, note_hosted_failure, reserve_model_call
 
+        enforce_token_budget(messages)
         reserve_model_call(str(getattr(self._router, "audit_id", "") or ""))
         try:
             return self._primary.invoke(messages, **kwargs)
@@ -272,8 +307,9 @@ class GroqModelRouter:
             self.active_model = self.fallback_name
 
     def invoke(self, messages: Any, **kwargs: Any) -> Any:
-        from app.gateway import note_hosted_failure, reserve_model_call
+        from app.gateway import enforce_token_budget, note_hosted_failure, reserve_model_call
 
+        enforce_token_budget(messages)
         reserve_model_call(str(getattr(self, "audit_id", "") or ""))
         try:
             return self.primary.invoke(messages, **kwargs)
@@ -433,10 +469,64 @@ def _message_text(message: Any) -> str:
     return str(content)
 
 
+def auditor_output_options(model: Any) -> dict[str, Any]:
+    """Choose Groq strict JSON schema for a hosted auditor.
+
+    Function calling on GPT-OSS returned HTTP 400 ``tool_use_failed``.
+    Offline and test doubles keep their existing ``with_structured_output`` signature.
+    """
+    if getattr(model, "offline", False):
+        return {}
+    provider = str(getattr(model, "provider", "") or "")
+    mode = str(getattr(model, "execution_mode", "") or "")
+    if provider != "groq" and mode != "groq":
+        return {}
+    try:
+        import inspect
+
+        inspect.signature(model.with_structured_output).bind(
+            AuditorBatch, method="json_schema", strict=True
+        )
+    except TypeError:
+        return {}
+    return {"method": "json_schema", "strict": True}
+
+
+def _finding_from_auditor(item: AuditorFinding) -> Discrepancy | None:
+    """Copy a model finding into the verifier's discrepancy type."""
+    if not item.citations or not item.summary.strip():
+        return None
+    citations = [
+        Citation(
+            document_name=citation.document_name.strip(),
+            page_number=citation.page_number,
+            quote=citation.quote.strip(),
+        )
+        for citation in item.citations
+        if citation.quote.strip() and citation.document_name.strip()
+    ]
+    if not citations:
+        return None
+    return Discrepancy(
+        category=item.category,
+        severity=item.severity,
+        summary=item.summary.strip(),
+        financial_impact=(item.financial_impact or "").strip() or None,
+        citations=citations,
+        verified=False,
+    )
+
+
 def _coerce_batch(result: Any) -> list[Discrepancy]:
     """Normalise a structured-output result into discrepancy models."""
     if result is None:
         raise ValueError("Structured output returned no result.")
+    if isinstance(result, AuditorBatch):
+        findings = [_finding_from_auditor(item) for item in result.discrepancies]
+        return [item for item in findings if item is not None and item.citations]
+    if isinstance(result, AuditorFinding):
+        finding = _finding_from_auditor(result)
+        return [finding] if finding is not None and finding.citations else []
     if isinstance(result, DiscrepancyBatch):
         return list(result.discrepancies)
     if isinstance(result, Discrepancy):
@@ -1109,10 +1199,7 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
     context_limited = packed.character_limited
     context_incomplete = packed.incomplete
     try:
-        # LangChain's default is function calling, not Groq json_schema strict mode.
-        # The first live failure did not retain the provider error, so this call
-        # is unchanged until a later live run can compare the two methods.
-        structured = llm.with_structured_output(DiscrepancyBatch)
+        structured = llm.with_structured_output(AuditorBatch, **auditor_output_options(llm))
         attempts += 1
         auditor_started = time.perf_counter()
         from app.telemetry import span as _model_span
