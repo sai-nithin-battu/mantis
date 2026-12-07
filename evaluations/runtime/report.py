@@ -186,7 +186,7 @@ def _markdown(report: dict[str, Any]) -> str:
         "- The held-out split was not executed.",
         "- No Groq or Pinecone call was made.",
         "- Historical figures in BENCHMARKS.md are not compared with these figures.",
-        "- A filename is indexed as policy only when its name contains \"policy\". The cross-audit sample files do not, so the pipeline does not retrieve them.",
+        "- Policy indexing uses the document role. A filename can still mark a procurement policy. The cross-audit sample names are not policy names, and their text is not classified as policy, so that case does not retrieve.",
         "- dev-21-two-invoices states an amount of 400.00 and components of 200.00 + 200.00, while its fields and formula note imply (140.00 - 100.00) * 5 + (190.00 - 100.00) * 5 = 650.00. The calculator follows the fields. This is an unsigned label inconsistency, not a release failure.",
         "",
     ])

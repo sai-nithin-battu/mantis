@@ -39,13 +39,23 @@ jobs:
       - name: Validate deployment files
         run: python -m app.release_check
 
-      - name: Run the offline tests
+      - name: Run offline unit tests
         env:
           GROQ_API_KEY: ""
           PINECONE_API_KEY: ""
           HF_HUB_OFFLINE: "1"
           FASTEMBED_CACHE_PATH: ${{ github.workspace }}/.fastembed
-        run: PYTHONPATH=. python -m pytest -q
+        run: PYTHONPATH=. python -m pytest -q -m "not embedding and not external"
+
+      - name: Run local embedding integration tests
+        env:
+          GROQ_API_KEY: ""
+          PINECONE_API_KEY: ""
+          HF_HUB_OFFLINE: "1"
+          FASTEMBED_CACHE_PATH: ${{ github.workspace }}/.fastembed
+        run: |
+          python -m app.model_cache
+          PYTHONPATH=. python -m pytest -q -m embedding
 
       - name: Run the regression gates
         if: matrix.python-version == '3.11'
@@ -54,7 +64,9 @@ jobs:
           PINECONE_API_KEY: ""
           HF_HUB_OFFLINE: "1"
           FASTEMBED_CACHE_PATH: ${{ github.workspace }}/.fastembed
-        run: PYTHONPATH=. python -m evaluations.gates
+        run: |
+          python -m app.model_cache
+          PYTHONPATH=. python -m evaluations.gates
 
   image:
     runs-on: ubuntu-latest
@@ -67,4 +79,6 @@ jobs:
 
 # This workflow was not executed on GitHub from this environment.
 # It does not deploy, publish an image, or call Groq or Pinecone.
-# A runner without the FastEmbed cache will fail the dense tests rather than download weights.
+# A runner without the FastEmbed cache fails the embedding job with
+# INTEGRATION PREREQUISITE UNAVAILABLE. That is not a pass, and it is not a download.
+# This workflow has not been executed on GitHub.

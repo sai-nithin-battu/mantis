@@ -50,7 +50,7 @@ Hardware notes refer to a typical student laptop (8–16 GB RAM, no separate GPU
 | Cost | A migration directory and a new command to forget. |
 | Hardware | None. |
 | £0 | Yes. |
-| Decision | **Optional**. Do not add it until a column change is required. If the risk-score rule changes the stored JSON only, the existing `result_json` column is enough. |
+| Decision | **Optional at the time of this row.** The job store later added Alembic revisions `0001_initial` and `0002_job_fence`. The original desk SQLite file is a separate database and is not migrated by those revisions. |
 
 ## Redis
 

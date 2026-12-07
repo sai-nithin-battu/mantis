@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import threading
 from decimal import Decimal
 from pathlib import Path
@@ -203,7 +202,20 @@ def test_repository_audit_does_not_leak_another_audit(tmp_path: Path, monkeypatc
     assert "a.pdf" in rendered
 
 
-def test_sqlite_backup_restores_the_amount(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_embedding_cache_is_an_explicit_prerequisite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FASTEMBED_CACHE_PATH", str(tmp_path / "empty-cache"))
+    from app.model_cache import MODEL_ID, available, requirement_message
+
+    assert MODEL_ID == "BAAI/bge-small-en-v1.5"
+    assert available() is False
+    message = requirement_message()
+    assert "INTEGRATION PREREQUISITE UNAVAILABLE" in message
+    assert "aa8f8b060edb00e03bfdd08813a2949946c8ba55" in message
+
+
+def test_sqlite_backup_restores_records_while_the_connection_stays_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     source = tmp_path / "source.sqlite"
     url = f"sqlite:///{source}"
     monkeypatch.setenv("MANTIS_DATABASE_URL", url)
@@ -230,12 +242,34 @@ def test_sqlite_backup_restores_the_amount(tmp_path: Path, monkeypatch: pytest.M
         fence=fence,
         url=url,
     )
-    backup = tmp_path / "backup.sqlite"
-    shutil.copy(source, backup)
+    upload = tmp_path / "files" / "invoice.pdf"
+    upload.parent.mkdir()
+    upload.write_bytes(b"%PDF-1.4 synthetic")
+    checkpoint = tmp_path / "checkpoint.json"
+    checkpoint.write_text("{}", encoding="utf-8")
+    import sqlite3
+
+    from app.backup import backup_sqlite
+
+    held = sqlite3.connect(source)
     restored = tmp_path / "restored.sqlite"
-    shutil.copy(backup, restored)
+    status = backup_sqlite(source, restored)
+    assert held.execute("SELECT 1").fetchone() == (1,)
+    held.close()
+    assert status == "ok"
     reset_engines()
     found = repository.published_audit(audit_id, url=f"sqlite:///{restored}")
     assert found is not None
     assert found["findings"][0]["calculation"]["amount"] == "50.00"
+    assert found["findings"][0]["evidence"][0]["page_number"] == 1
     assert found["documents"][0]["document_name"] == "invoice.pdf"
+    assert found["job"]["state"] == "completed"
+    check = sqlite3.connect(restored)
+    review = check.execute(
+        "SELECT status FROM stored_review WHERE audit_id = ?",
+        (audit_id,),
+    ).fetchone()
+    check.close()
+    assert review == ("pending",)
+    assert upload.read_bytes().startswith(b"%PDF")
+    assert not restored.samefile(upload)

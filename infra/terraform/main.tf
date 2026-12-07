@@ -2,6 +2,8 @@
 # enable_resources defaults to false, so a plan creates no resources until
 # that variable is set. Terraform was not installed in the environment that
 # wrote this file, so it has not been validated.
+# This sketch is not a working deployment. The application has no Azure Blob
+# adapter and the PostgreSQL path has not been executed.
 #
 # State can contain resource ids and secret references. Keep the state file
 # in locked remote storage before any real plan. Do not commit state.

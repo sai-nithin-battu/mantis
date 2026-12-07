@@ -14,4 +14,25 @@ Versions are lower bounds where the code needs a feature (`pydantic>=2.9`, `sqla
 
 `pip-audit` is not installed here, and no vulnerability feed was downloaded. This note does not claim a clean security scan.
 
-FastEmbed weights are not a Python package. The image sets `HF_HUB_OFFLINE=1` and reads `FASTEMBED_CACHE_PATH=/models`. Mount a cache that already contains `BAAI/bge-small-en-v1.5`. The process does not download it on startup.
+These files are direct constraints, not a fully resolved lock. A fresh install can select newer compatible releases. Do not treat `pip check` as a lockfile or as a vulnerability scan.
+
+## FastEmbed cache
+
+The embedding model id is `BAAI/bge-small-en-v1.5`. FastEmbed loads the ONNX package `Qdrant/bge-small-en-v1.5-onnx-Q`. The snapshot used for the local measurements is `aa8f8b060edb00e03bfdd08813a2949946c8ba55`. That revision was observed in the local cache. It was not re-checked against Hugging Face during this release preparation.
+
+Prepare the cache on a machine that is allowed to download, then copy the directory:
+
+```bash
+export FASTEMBED_CACHE_PATH=/path/to/cache
+python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5')"
+```
+
+Copy that directory to the offline machine and export the same `FASTEMBED_CACHE_PATH`. Keep `HF_HUB_OFFLINE=1`. Check it without downloading:
+
+```bash
+HF_HUB_OFFLINE=1 FASTEMBED_CACHE_PATH=/path/to/cache python -m app.model_cache
+```
+
+A missing cache prints `INTEGRATION PREREQUISITE UNAVAILABLE` and exits 2. The process does not download weights. Dense retrieval tests are a separate pytest marker, `embedding`. They are not skipped. If the cache is absent, those tests were not run.
+
+The image sets `HF_HUB_OFFLINE=1` and `FASTEMBED_CACHE_PATH=/models`. Mount a prepared cache there.

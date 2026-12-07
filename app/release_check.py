@@ -25,6 +25,10 @@ def main() -> int:
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     if "127.0.0.1:8000:8000" not in compose:
         errors.append("Compose does not bind the API to loopback")
+    if compose.count("mantis-data:/data") < 2:
+        errors.append("The API and worker do not share the data volume")
+    if "MANTIS_LIVE_INFERENCE" in compose:
+        errors.append("Compose must leave hosted inference unset")
     if "MANTIS_API_TOKEN:?" not in compose and "MANTIS_API_TOKEN:?" not in compose.replace(" ", ""):
         if "${MANTIS_API_TOKEN:?" not in compose:
             errors.append("Compose does not require an external API token")
@@ -39,6 +43,8 @@ def main() -> int:
     variables = (ROOT / "infra" / "terraform" / "variables.tf").read_text(encoding="utf-8")
     if "aws_" in terraform:
         errors.append("The active Terraform file still declares AWS resources")
+    if "not a working deployment" not in terraform:
+        errors.append("Terraform must say the sketch is not a working deployment")
     if "enable_resources" not in terraform or "enable_resources" not in variables:
         errors.append("Azure resources are not behind enable_resources")
     if "default     = false" not in variables and "default = false" not in variables:
