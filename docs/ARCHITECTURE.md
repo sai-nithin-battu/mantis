@@ -157,8 +157,8 @@ One SQLite file keeps the local worker and the API on the same jobs without anot
 ```mermaid
 flowchart LR
   upload["POST /api/audit"] --> parse["PyMuPDF pages"]
-  parse --> graph["LangGraph"]
-  graph --> extract["extractor"]
+  parse --> orchestration["LangGraph"]
+  orchestration --> extract["extractor"]
   extract --> audit["auditor"]
   audit --> index["One shared policy index"]
   index --> verify["verifier sets verified"]
@@ -174,8 +174,8 @@ The picture above is the v1 shape this upgrade started from. Retrieval is now sc
 flowchart LR
   upload["POST /api/audit"] --> scope["New audit id and owner"]
   scope --> parse["PyMuPDF pages"]
-  parse --> graph["LangGraph"]
-  graph --> extract["extractor"]
+  parse --> orchestration["LangGraph"]
+  orchestration --> extract["extractor"]
   extract --> audit["auditor"]
   audit --> private["Index private to this audit id"]
   private --> calc["Decimal money check"]
@@ -516,6 +516,6 @@ A repeated idempotency key is accepted only when the SHA-256 of the filenames an
 flowchart LR
   submit["POST /api/jobs"] --> queue["audit_job queued"]
   queue --> worker["worker thread"]
-  worker --> graph["existing pipeline"]
-  graph --> tables["stored audit, findings, evidence, calculation"]
+  worker --> orchestration["existing pipeline"]
+  orchestration --> tables["stored audit, findings, evidence, calculation"]
 ```

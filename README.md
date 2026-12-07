@@ -27,12 +27,12 @@ Parse the PDFs, retrieve the policy clauses that belong to that audit, and run a
 ```mermaid
 flowchart LR
   pdf["PDF upload"] --> api["FastAPI"]
-  api --> graph["LangGraph"]
-  graph --> rules["Offline rules reviewer"]
-  graph --> verify["Citation and Decimal checks"]
-  graph --> store["SQLite"]
+  api --> orchestration["LangGraph"]
+  orchestration --> rules["Offline rules reviewer"]
+  orchestration --> verify["Citation and Decimal checks"]
+  orchestration --> store["SQLite"]
   worker["Worker"] --> store
-  worker --> graph
+  worker --> orchestration
 ```
 
 The default path is local SQLite and the offline rules reviewer. PostgreSQL 16 was tested on this machine for the job store. pgvector still refuses to connect. Live Groq was not enabled. The Azure sketch validates as Terraform and was not applied.
@@ -122,7 +122,7 @@ Regression gates:
 HF_HUB_OFFLINE=1 FASTEMBED_CACHE_PATH=/path/to/cache PYTHONPATH=. python -m evaluations.gates
 ```
 
-The GitHub Actions workflow in `.github/workflows/ci.yml` has the same split. It has not been executed on GitHub for this release.
+The GitHub Actions workflow in `.github/workflows/ci.yml` has the same split. Run 47736442583 passed the offline tests. The embedding tests were not executed.
 
 ## Running development evaluations
 
