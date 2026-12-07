@@ -6,6 +6,15 @@ Dates are in UTC.
 
 ## Unreleased
 
+Release preparation on `develop/v2.0`. No merge, tag, push, image publish, or cloud apply.
+
+- Split offline unit tests from embedding integration tests. A missing FastEmbed cache exits 2 with `INTEGRATION PREREQUISITE UNAVAILABLE` and does not download weights. The model id is `BAAI/bge-small-en-v1.5`. The observed ONNX snapshot is `aa8f8b060edb00e03bfdd08813a2949946c8ba55`.
+- Backup of an isolated SQLite file uses `Connection.backup` while the source connection stays open. Uploaded PDFs and checkpoint files are outside that backup.
+- The README, architecture notes, portfolio pages, and release assessment describe the local rules reviewer. They do not describe a production deployment.
+- GitHub Actions, Docker, n8n, and Terraform were not executed. `BENCHMARKS.md` is unchanged.
+
+
+
 Changes on `develop/v2.0` after the v1.0.0 tag. Phase A is `5b98aae` and Phase B is `44941e5`. Phase C is `94f92ab`. The evaluation quote check is `d283e63`. Phase D is `6831aec`. Phase E is `9a2c791`. The v2 evaluation design uses `docs: define layered AI evaluation architecture`. The unsigned dataset is `7d8f208`. The scorer is `a9c315f`. Offline and mocked evaluation modes and the blocking gates are `8e04e90`. Nothing has been pushed.
 
 - Added `.cursor/rules/mantis-v2-constraints.mdc` with the £0, history, and approval constraints.

@@ -1,8 +1,155 @@
 # Architecture
 
-Design for the five v1.0 weaknesses. No application code has been changed. `main` and the tag `v1.0.0` stay on `d22cd4cc3071baac235c48611629ee747faa997a`.
+The sections below the "As built" block are the original design notes. `main` and the tag `v1.0.0` stay on `d22cd4cc3071baac235c48611629ee747faa997a`. The running code is on `develop/v2.0`.
 
-The graph stays `extractor` → `auditor` → `verifier`. Retrieval, scoring, money, and citation checks are tightened around that graph. They are not replaced.
+## As built
+
+Implemented and exercised locally with hosted inference off:
+
+- FastAPI desk and job API, PyMuPDF parsing, LangGraph workflow, closed-rule reviewer, Decimal verification, SQLite job store, local FastEmbed index, stdio MCP, JSON logs, and in-memory traces.
+- Optional code that is present and untested as a deployment: Pinecone client, PostgreSQL models, pgvector adapter, Groq live path, Ollama provider name, n8n import file, Docker image, Azure Terraform.
+
+```mermaid
+flowchart TB
+  user["Desk or API client"] --> api["FastAPI on 127.0.0.1"]
+  api --> sync["POST /api/audit"]
+  api --> jobs["POST /api/jobs"]
+  sync --> pipe["LangGraph pipeline"]
+  jobs --> sqlite["SQLite job store"]
+  worker["python -m app.persistence.worker"] --> sqlite
+  worker --> pipe
+  pipe --> parse["PyMuPDF"]
+  pipe --> rules["Offline rules reviewer"]
+  pipe --> money["Decimal verifier"]
+  pipe --> deskdb["Desk SQLite record"]
+  pipe --> index["Per-audit FastEmbed index"]
+  mcp["stdio MCP"] --> sqlite
+```
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant API
+  participant Graph
+  participant Store
+  Client->>API: POST /api/audit PDF bytes
+  API->>API: size, type, and path checks
+  API->>Graph: parse, review, verify
+  Graph->>Store: save the desk record
+  API->>Client: audit id, findings, alerts
+```
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant API
+  participant SQLite
+  participant Worker
+  Client->>API: POST /api/jobs plus Idempotency-Key
+  API->>SQLite: insert queued job and content hash
+  API->>Client: 202 and job id
+  Worker->>SQLite: claim with fence
+  Worker->>Worker: same pipeline as the desk
+  Worker->>SQLite: complete or fail if the fence still matches
+```
+
+```mermaid
+flowchart LR
+  pages["Policy-role pages"] --> chunks["Clause chunks"]
+  chunks --> dense["FastEmbed cosine"]
+  chunks --> lexical["Local BM25"]
+  dense --> fuse["RRF when hybrid is selected"]
+  lexical --> fuse
+  dense --> result["Top clauses for this audit id"]
+  fuse --> result
+```
+
+Dense is the default. Hybrid and the overlap rerank were measured and are not the default.
+
+```mermaid
+flowchart TD
+  start["extractor"] -->|pages have text| auditor
+  start -->|no text| insufficient
+  start -->|visit guard| terminal
+  auditor --> verifier
+  verifier -->|conflict, gap, or review reason| review
+  verifier -->|otherwise| complete
+  insufficient --> stop["END"]
+  review --> stop
+  terminal --> stop
+  complete --> stop
+```
+
+The compiled desk graph does not attach a checkpointer. Resume tests use a separate graph and a JSON checkpoint file.
+
+```mermaid
+flowchart LR
+  finding["Model or rules finding"] --> cite["Quote must be on the named page"]
+  cite --> role["Field role must match the document"]
+  role --> calc["Decimal ROUND_HALF_UP"]
+  calc --> effect{"effect"}
+  effect -->|discrepancy| confirmed["impact_confirmed"]
+  effect -->|review or information| held["No confirmed loss"]
+```
+
+Only `finding_state == verified` changes rule-checked risk. A review row does not verify a finding.
+
+```mermaid
+flowchart LR
+  client["MCP client over stdio"] --> server["python -m app.mcp_server"]
+  server --> guard["Authorised audit id"]
+  guard --> fixture["Fixture JSON"]
+  guard --> repo["published_audit in SQLite"]
+```
+
+There is no list-all tool and no PDF bytes in the repository response.
+
+```mermaid
+flowchart TD
+  call["get_chat_model"] --> gateway["app.gateway.build_model"]
+  gateway -->|default| offline["Rules reviewer"]
+  gateway -->|MANTIS_LIVE_INFERENCE=1 and allowlisted model| groq["Groq"]
+  gateway -->|ollama| refused["Refused. No local model is installed"]
+```
+
+The live branch was not enabled for this release preparation.
+
+```mermaid
+flowchart LR
+  code["log_event and span"] --> stderr["JSON on stderr"]
+  code --> memory["In-memory spans, cap 200"]
+  code --> counters["Process counters"]
+```
+
+No OTLP endpoint is configured. Logs are not written to a file.
+
+```mermaid
+flowchart TB
+  subgraph local["Implemented locally"]
+    api2["API and one worker"]
+    vol["One SQLite file and one upload directory"]
+  end
+  subgraph proposed["Written, not deployed"]
+    aca["Azure Container Apps sketch"]
+    blob["Storage account container uploads"]
+    pg["Optional PostgreSQL"]
+  end
+  api2 --> vol
+  aca -.-> blob
+  aca -.-> pg
+```
+
+The application has no Azure Blob adapter. The PostgreSQL path has not been executed. The sketch is not a working deployment. SQLite is one writer and is not a horizontally scalable database.
+
+## Trade-offs
+
+Deterministic verification sits beside generated findings because a fluent summary can cite the wrong page or the wrong amount. The quote check and the Decimal calculator can reject that output. The cost is coverage: a genuine discrepancy outside the closed rules stays unverified. That is the reason an unsigned label and a rules score are not an accuracy claim for a hosted model.
+
+The job store uses a lease and a fence so a late worker cannot overwrite a newer attempt. The delivery is at-least-once. A crash after the model call and before the commit can run the work again.
+
+One SQLite file keeps the local worker and the API on the same jobs without another service. It also means a second writer is unsupported.
+
+## Current request
 
 ## Current request
 

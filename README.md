@@ -1,122 +1,187 @@
 # Mantis
 
-Mantis is an enterprise desk that audits a contract, an invoice, and the policy that should govern both. It extracts the commercial terms, asks a model to find the mismatches, and then checks every citation against the source page in ordinary Python before a finding is marked verified.
+Mantis is a local financial-audit desk. It reads synthetic contracts, invoices, and procurement policies, proposes discrepancies, and confirms a monetary loss only when a quote is on the named page and a Decimal calculation supports it.
 
-## Problem statement
+This repository is an engineering prototype on `develop/v2.0`. It is not production-proven and it has no enterprise deployment.
 
-Finance teams receive agreements, supplier invoices, and internal policies as separate PDFs. A rate, a payment term, or a fee can drift between them, and a model that only summarises the pack can invent a quote. Mantis keeps the organisation's evidence in the loop: a discrepancy is verified only when its quote is actually on the named page.
+## Business problem
 
-## Mantis v2 hybrid architecture
+Supplier invoices, contracts, and internal policies arrive as separate PDFs. A rate or a cap can differ between them. A summary from a language model can sound confident and still cite the wrong page or the wrong amount.
 
-```
-PDF bytes
-    |
-    v
-PyMuPDF full pages
-    |
-    +-- security scan (app/security.py)
-    |       instruction overrides become security_alerts
-    |       page text is wrapped as <untrusted_vendor_document>
-    |
-    +-- policy pages only
-    |       FastEmbed BAAI/bge-small-en-v1.5
-    |       LlamaIndex -> Pinecone (in-memory index when no API key)
-    |
-    v
-LangGraph
-    extractor (Groq GPT-OSS, commercial pages kept whole)
-        |
-        v
-    auditor (retrieved policy clauses added to the prompt)
-        |
-        v
-    deterministic verifier (every quote must be on the named page)
-        |
-        v
-    risk score, verified citations, SQLite audit record
-```
+## Proposed solution
 
-Contracts and invoices are never split, so a pricing table stays on one page. Policy files are the only documents that are chunked and retrieved. The auditor sees those clauses beside the invoice and the contract. The verifier then ignores the model's word and checks each quote against the parsed page.
+Parse the PDFs, retrieve the policy clauses that belong to that audit, and run a LangGraph workflow. A rules reviewer stands in when hosted inference is off. A deterministic verifier then checks citations and money. A person can record a review. That record does not mark the finding verified.
 
-The primary Groq model is `openai/gpt-oss-120b`. If that model cannot be reached, the client retries on `openai/gpt-oss-20b`. Set `GROQ_MODEL` to choose a different primary model. When `GROQ_API_KEY` is unset, the same graph runs a rules-based review and still verifies citations. The auditor asks for structured discrepancies and, if that fails, parses JSON instead. Without `PINECONE_API_KEY`, retrieval uses an in-memory index.
+## Main capabilities
 
-The production layout is in [`infra/terraform/`](infra/terraform/): an encrypted S3 bucket with 7-day expiry, ECS Fargate, CloudWatch logs kept for 14 days, and separate roles for image pull and bucket access. Measured quality, injection resistance, and batch latency are in [`BENCHMARKS.md`](BENCHMARKS.md).
+- Synchronous `POST /api/audit` and a queued `POST /api/jobs` path with a single local worker.
+- PyMuPDF page text, clause-level policy retrieval, and citation checks.
+- Decimal calculations for unit-rate differences, spending limits, and VAT.
+- Separate findings for two invoices, including equal discrepancies.
+- Human-review rows that stay separate from `finding_state`.
+- A stdio MCP server that can read one authorised audit.
+- JSON logs and in-memory traces. Nothing is exported to a collector in the default configuration.
 
-```bash
-python benchmarks/generate_dataset.py
-python benchmarks/run_eval.py --mock
-python benchmarks/run_security.py --mock
-python benchmarks/run_scale.py
+## Architecture
+
+```mermaid
+flowchart LR
+  pdf["PDF upload"] --> api["FastAPI"]
+  api --> graph["LangGraph"]
+  graph --> rules["Offline rules reviewer"]
+  graph --> verify["Citation and Decimal checks"]
+  graph --> store["SQLite"]
+  worker["Worker"] --> store
+  worker --> graph
 ```
 
-Drop `--mock` on the eval or security script to score a live model. `run_scale.py` stays local: it parses 10, 50, and 100 synthetic PDFs, embeds the policy pages, and runs the graph with a stand-in model.
+The implemented path is local. Pinecone, PostgreSQL, pgvector, live Groq, and the Azure sketch are present as options or configuration and were not executed for this release.
 
-## Tech stack
+## Supported execution modes
 
-| Layer | Choice |
+| Mode | What actually runs |
 | --- | --- |
-| API | FastAPI |
-| Agents | LangGraph |
-| Contracts | Pydantic v2 |
-| Observability | SQLite (`/api/metrics`: volume, latency, risk, verification rate) |
-| Documents | PyMuPDF |
-| Retrieval | LlamaIndex, FastEmbed, Pinecone |
-| Models | langchain-groq, ChatGroq |
-| Container | Docker |
-| Production | Terraform, ECS Fargate, S3, CloudWatch |
-| CI | GitHub Actions |
+| Offline rules reviewer | Default. `GROQ_API_KEY` is unset. Findings come from closed rules, not from a hosted model. |
+| Scripted model | Tests replace the chat model. This checks the pipeline. It is not a quality score. |
+| Live Groq | Code exists for `openai/gpt-oss-120b` with fallback `openai/gpt-oss-20b`. It stays off unless `MANTIS_LIVE_INFERENCE=1` and a key are set. This release did not enable it. |
 
-## Quick start
+## Technology stack
 
-### Local
+Implemented and covered by the local suite: Python 3.11+, FastAPI, Pydantic v2, PyMuPDF, LangGraph, SQLAlchemy, Alembic, LlamaIndex core, FastEmbed, the MCP Python SDK, and the OpenTelemetry SDK in memory.
+
+Evaluated locally and not selected as the default: BM25, reciprocal-rank fusion, and a small overlap rerank.
+
+Present and untested as a running service: Pinecone, PostgreSQL, pgvector, Ollama, n8n, Docker, and Azure Terraform.
+
+## Local installation
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python scripts/generate_samples.py
+python -m pip install -r requirements-dev.txt
+```
+
+`requirements.txt` and `requirements-dev.txt` are direct constraints. They are not a fully resolved lock. `python -m pip check` only reports whether the installed set is consistent.
+
+Dense retrieval needs a prepared FastEmbed cache. The model id is `BAAI/bge-small-en-v1.5`. The local measurements used the ONNX snapshot `aa8f8b060edb00e03bfdd08813a2949946c8ba55` from `Qdrant/bge-small-en-v1.5-onnx-Q`. The procedure is in `docs/DEPENDENCIES.md`. The application does not download weights when `HF_HUB_OFFLINE=1`.
+
+## Configuration
+
+| Variable | Local default |
+| --- | --- |
+| `MANTIS_EXPOSURE` | `local`. The supported launcher binds `127.0.0.1` and does not require a token. |
+| `MANTIS_LIVE_INFERENCE` | Unset. Hosted inference stays off. |
+| `HF_HUB_OFFLINE` | Set to `1` for offline runs. |
+| `FASTEMBED_CACHE_PATH` | Directory that already contains the embedding snapshot. |
+| `MANTIS_DATABASE_URL` | SQLite job store. |
+| `MANTIS_JOB_DIR` | Upload directory for queued jobs. |
+| `GROQ_API_KEY` | Read from the environment. It is not hard-coded. |
+
+Network exposure needs a long random `MANTIS_API_TOKEN`. That secret is shared by every caller. It is not a user identity.
+
+## Running the application
+
+```bash
+export HF_HUB_OFFLINE=1
+export FASTEMBED_CACHE_PATH=/path/to/cache
 python -m app.serve
 ```
 
-Open `http://127.0.0.1:8000`. The launcher binds to `127.0.0.1` unless `MANTIS_BIND` is set. Local mode refuses any other bind. Optional: export `GROQ_API_KEY`, or put it in a `.env` file that is not committed.
+The desk is served on `127.0.0.1`. Health is `GET /health`.
 
-`uvicorn app.main:app --host 0.0.0.0` does not run the launcher. The application cannot see or correct that bind. In local mode an unknown `Host` is still refused, and that check is not a substitute for the launcher.
+## Running the worker
 
-### Docker
-
-Docker is not available in this workspace, so the image has not been built or run here. The command below is the supported shape for a later deployment check.
-
-The image runs as a non-root user and starts `python -m app.serve`. The default bind is `127.0.0.1` inside the container, which ordinary port publishing cannot reach. That is intentional for unauthenticated local mode: do not set `MANTIS_BIND=0.0.0.0` while exposure is local. The launcher exits.
-
-For local use of an authenticated container, publish only the host loopback and listen on all container interfaces so Docker can forward the port:
+In another shell, with the same database URL and the same job directory:
 
 ```bash
-docker run --rm -p 127.0.0.1:8000:8000 \
-  -e MANTIS_EXPOSURE=network \
-  -e MANTIS_API_TOKEN \
-  -e MANTIS_BIND=0.0.0.0 \
-  mantis
+python -m app.persistence.worker
 ```
 
-Generate the token with `secrets.token_urlsafe(32)` and pass it through the environment. Do not put it in the image or the command history if you can avoid it. A public publish (`-p 8000:8000`) needs HTTPS in front as well. A reverse proxy must forward `Authorization`, must not log it, and must be listed in `MANTIS_TRUSTED_PROXIES` before `X-Forwarded-Proto` or `X-Forwarded-Host` is believed. See `docs/ENDPOINT_SECURITY.md`.
+One SQLite file supports one writer. A second worker on that file is not supported.
 
-Omit `GROQ_API_KEY` to use the rules-based review.
+## Running tests
 
-## API endpoints
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/health` | Liveness. Returns status, service, and exposure. No audit data. |
-| `GET` | `/` | Audit desk. |
-| `POST` | `/api/audit` | Audit one or more uploaded PDFs. Returns `201` and an `AuditResponse`. |
-| `POST` | `/api/audit/sample` | Audit the three PDFs in `sample_docs/`. |
-| `GET` | `/api/audits` | Recent audits, newest first. |
-| `GET` | `/api/metrics` | Total audits, average latency, average risk, average citation verification rate. |
-
-## Tests
+Offline unit tests do not need the embedding cache:
 
 ```bash
-PYTHONPATH=. python -m pytest -v
+HF_HUB_OFFLINE=1 PYTHONPATH=. python -m pytest -q -m "not embedding and not external"
 ```
 
-The sample-audit test mocks the Groq client, so CI does not need an API key. In network mode every `/api/` route needs `Authorization: Bearer`. See `docs/ENDPOINT_SECURITY.md`.
+Local embedding integration tests need the cache. They are not skipped:
+
+```bash
+HF_HUB_OFFLINE=1 FASTEMBED_CACHE_PATH=/path/to/cache python -m app.model_cache
+PYTHONPATH=. python -m pytest -q -m embedding
+```
+
+If the cache is missing, `python -m app.model_cache` prints `INTEGRATION PREREQUISITE UNAVAILABLE` and exits 2. Do not describe retrieval as verified when that command failed.
+
+Regression gates:
+
+```bash
+HF_HUB_OFFLINE=1 FASTEMBED_CACHE_PATH=/path/to/cache PYTHONPATH=. python -m evaluations.gates
+```
+
+The GitHub Actions workflow in `.github/workflows/ci.yml` has the same split. It has not been executed on GitHub for this release.
+
+## Running development evaluations
+
+```bash
+PYTHONPATH=. python -c "from pathlib import Path; from evaluations.runtime.report import write_reports; write_reports(Path('.'), Path('docs/evaluations/final-local'), Path('/tmp/mantis-eval'))"
+PYTHONPATH=. python -m evaluations.retrieval.experiment
+```
+
+Both commands use the offline reviewer and the development data. They do not execute the held-out split. Labels are unsigned. The development set influenced the rules, so the scores are provisional.
+
+## Running the MCP demonstration
+
+```bash
+PYTHONPATH=. python scripts/release_demo.py
+```
+
+The script uses synthetic PDFs, a temporary database, the offline rules reviewer, and a stdio MCP session against the authorised audit. A different audit id is refused.
+
+## Security safeguards
+
+- Quotes must match the named page. Instruction-like text in a PDF is recorded as an alert and is not followed.
+- Uploads are limited to 8 files, 8 MB each, and 16 MB together.
+- Job completion requires the current lease owner and fence.
+- An idempotency key is tied to the hash of the uploaded bytes.
+- Checkpoint files are JSON with a checksum. Pickle checkpoints are refused.
+- Logs redact configured secret values. Traces stay in memory.
+
+The shared-secret mode is not tenant isolation, not enterprise identity, and not a GDPR compliance claim.
+
+## Example synthetic audit
+
+An invoice that says `Hourly rate billed: GBP 140 / hr` and `Hours worked: 5`, beside a policy that says `The contracted hourly rate is GBP 100 / hr`, produces a verified discrepancy of £200.00 under the offline rules reviewer. A clean £100 invoice does not confirm a loss. Two incompatible contract rates stay unverified for a person to review. The same £40 gap on two invoices confirms £200.00 twice, £400.00 in total.
+
+`scripts/release_demo.py` runs these cases. It is not live model reasoning.
+
+## Measured results
+
+On 7 December 2026, Python 3.12.3, offline rules reviewer, unsigned development labels:
+
+- Classification: precision 10/17, recall 10/10, F1 20/27.
+- Genuine evidence acceptance 10/10. False acceptance among accepted predictions 0/10. False rejection 0/10.
+- Financial arithmetic against labels 5/10. Mean absolute error £50.00 on 7 comparable predictions. Coverage 7/10. The unsigned `dev-21` label disagrees with its own fields (£400 versus £650). The calculator follows the fields.
+- Retrieval on 24 unsigned queries, 19 with a relevant clause: dense precision@1 1.000, recall@5 1.000, MRR@5 1.000. Five queries with no relevant clause all returned a neighbour. Cross-audit leaks 0.
+
+These figures are provisional. They are not compared with the historical live-model numbers in `BENCHMARKS.md`.
+
+## Deployment configuration
+
+`Dockerfile` and `docker-compose.yml` describe a non-root image, a loopback published port, a shared `/data` volume for the API and the worker, and offline embeddings. The image was not built here. Docker was not available.
+
+`infra/terraform` is an Azure sketch with every feature flag defaulting to false. It was not validated or applied. The application has no blob-storage adapter, and PostgreSQL was not executed, so the sketch is not a working deployment.
+
+## Known limitations
+
+- Hosted models were not called, so there is no v2 live-model quality score.
+- The held-out split was not executed and the labels are not human-validated.
+- SQLite does not scale horizontally. Uploaded PDFs and checkpoint files are outside the database backup.
+- Dense retrieval returns the nearest chunk when nothing is relevant.
+- Closed rules do not cover every genuine discrepancy a person might label.
+- GitHub Actions, the container image, n8n, and Terraform were not executed.
+
+## Future work
+
+A reviewed held-out run, a built container, a tested PostgreSQL and object-storage path, and a human decision on the `dev-21` label. None of that is claimed as done.

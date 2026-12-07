@@ -4,7 +4,7 @@ Dataset `retrieval-dev-0`. Labels are AI-generated and pending human review.
 This is not an external benchmark and it is not the held-out audit set.
 Dense scores use the local FastEmbed cache. No model was downloaded and no Pinecone call was made.
 
-Indexing latency, including the first embedding of the corpus: 1162 ms.
+Indexing latency, including the first embedding of the corpus: 1000 ms.
 
 | Strategy | P@1 | P@3 | P@5 | R@5 | Hit@5 | MRR@5 | Cold ms | Warm median ms | Leaks | Empty-correct |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

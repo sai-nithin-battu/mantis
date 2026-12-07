@@ -1,5 +1,5 @@
 {
-  "index_latency_ms": 1162,
+  "index_latency_ms": 1000,
   "lexical": {
     "queries": 24,
     "scored_queries": 19,

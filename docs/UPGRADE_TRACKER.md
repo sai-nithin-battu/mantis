@@ -2,7 +2,7 @@
 
 Status values: **Planned**, **In Progress**, **Implemented**, **Tested**, **Blocked**.
 
-`main` stays at the v1.0.0 commit. v2.0 work is on `develop/v2.0`. Phase A is local commit `5b98aae`. Phase B is local commit `44941e5`. Phase C is local commit `94f92ab` (`feat: calculate monetary impact with Decimal`). The evaluation quote check is `d283e63`. Phase D is local commit `6831aec`. Phase E is local commit `9a2c791` (`feat: record structured audit logs`). The v2 evaluation design is the commit `docs: define layered AI evaluation architecture`. The unsigned dataset is `7d8f208`. The scorer is `a9c315f`. Offline and mocked modes and the blocking gates are `8e04e90`. The provisional development report is in `docs/evaluations/`. The £0 policy in `docs/ZERO_COST_POLICY.md` still applies. Nothing has been pushed.
+`main` stays at the v1.0.0 commit. v2.0 work is on `develop/v2.0`. Phase A is local commit `5b98aae`. Phase B is local commit `44941e5`. Phase C is local commit `94f92ab` (`feat: calculate monetary impact with Decimal`). The evaluation quote check is `d283e63`. Phase D is local commit `6831aec`. Phase E is local commit `9a2c791` (`feat: record structured audit logs`). The v2 evaluation design is the commit `docs: define layered AI evaluation architecture`. The unsigned dataset is `7d8f208`. The scorer is `a9c315f`. Offline and mocked modes and the blocking gates are `8e04e90`. The provisional development report is in `docs/evaluations/`. The £0 policy in `docs/ZERO_COST_POLICY.md` still applies. Nothing has been pushed. Release preparation is recorded in `docs/RELEASE_READINESS.md`. The recommended classification is a local engineering preview. `main` is still not merged.
 
 ## Repository baseline
 
