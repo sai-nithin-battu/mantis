@@ -163,6 +163,34 @@ def test_successful_clean_audit_confirms_no_loss(client: TestClient) -> None:
     assert body["citation_verification_rate"] == 1.0
 
 
+def test_conflicting_contract_rates_withhold_the_total(client: TestClient) -> None:
+    response = client.post(
+        "/api/audit",
+        files=_files(
+            [
+                ("invoice.pdf", OVERCHARGE),
+                (
+                    "policy.pdf",
+                    [
+                        "Procurement policy.",
+                        "The contracted hourly rate is GBP 100 / hr.",
+                        "The contracted hourly rate is GBP 120 / hr.",
+                    ],
+                ),
+            ]
+        ),
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["status"] == "completed"
+    assert body["confirmed_financial_total"] is None
+    assert body["financial_total_status"] == "review"
+    assert body["financial_total_reason"]
+    assert "conflict" in body["financial_total_reason"].casefold() or "incompatible" in body["financial_total_reason"].casefold()
+    assert body["discrepancies"]
+    assert all(item["impact_confirmed"] is False for item in body["discrepancies"])
+
+
 def test_genuine_verified_discrepancy_is_unchanged(client: TestClient) -> None:
     response = client.post("/api/audit", files=_files([("invoice.pdf", OVERCHARGE), ("policy.pdf", POLICY)]))
     assert response.status_code == 201, response.text

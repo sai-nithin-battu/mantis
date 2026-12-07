@@ -39,7 +39,7 @@ from app import __version__
 from app.database import get_metrics, init_db, list_audits, save_audit
 from app.graph import load_project_env, quote_found_on_page, run_audit_pipeline
 from app.telemetry import traced
-from app.money import summarise_financial_total
+from app.money import publish_financial_total
 from app.logging_config import configure_logging
 from app.observe import (
     bind_audit_id,
@@ -484,13 +484,7 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
         outcome = _outcome(state)
         finished = outcome in {"completed", "degraded"}
         if finished:
-            money_total = summarise_financial_total(
-                [
-                    item.calculation
-                    for item in discrepancies
-                    if getattr(item, "calculation", None) is not None
-                ]
-            )
+            money_total = publish_financial_total(discrepancies)
             scoring_label = "confirmed" if outcome == "completed" else None
             confirmed_risk = int(state.get("risk_score", 0))
             citation_rate = _verification_rate(pages, discrepancies)

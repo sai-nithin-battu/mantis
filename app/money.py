@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from typing import Any
 
 from app.schemas import Discrepancy, FinancialCalculation, MoneyInput
 
@@ -391,6 +392,64 @@ def sole_hours_line(text: str) -> str | None:
     return lines[0]
 
 
+def _nonempty_lines(text: str) -> list[str]:
+    return [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+
+
+def _invoice_sections(lines: list[str]) -> list[list[str]]:
+    """Split a page on invoice headings. A page with none is one section."""
+    sections: list[list[str]] = []
+    current: list[str] = []
+    for line in lines:
+        if current and re.search(r"(?:tax invoice|credit invoice)\s+", line, re.IGNORECASE):
+            sections.append(current)
+            current = [line]
+        else:
+            current.append(line)
+    if current:
+        sections.append(current)
+    return sections
+
+
+def associated_hours_line(page_text: str, billed_quote: str) -> str | None:
+    """Return the hours line that belongs to one cited billed rate.
+
+    The hours line must sit on the line immediately before or after that rate,
+    inside the same invoice section. A second hours line in that section is
+    accepted only when it sits beside a different billed rate. Anything else
+    stays unconfirmed.
+    """
+    quote = " ".join(billed_quote.split())
+    if not quote:
+        return None
+    sections = _invoice_sections(_nonempty_lines(page_text))
+    chosen: str | None = None
+    for section in sections:
+        indexes = [index for index, line in enumerate(section) if quote in line and _BILLED_RATE.search(line)]
+        if len(indexes) != 1:
+            continue
+        if chosen is not None:
+            return None
+        rate_index = indexes[0]
+        hours_indexes = [index for index, line in enumerate(section) if _HOURS.search(line)]
+        adjacent = [index for index in hours_indexes if abs(index - rate_index) == 1]
+        if len(adjacent) != 1:
+            return None
+        rate_indexes = [index for index, line in enumerate(section) if _BILLED_RATE.search(line)]
+        for hours_index in hours_indexes:
+            if hours_index in adjacent:
+                continue
+            owners = [
+                index
+                for index in rate_indexes
+                if index != rate_index and abs(index - hours_index) == 1
+            ]
+            if len(owners) != 1:
+                return None
+        chosen = section[adjacent[0]]
+    return chosen
+
+
 def calculation_for_finding(discrepancy: Discrepancy) -> FinancialCalculation | None:
     """Build calculator inputs from the finding's own citations.
 
@@ -607,6 +666,44 @@ def summarise_financial_total(calculations: list[FinancialCalculation]) -> tuple
             continue
         total += quantize_money(amount)
     return _money_text(total), "confirmed", None
+
+
+def publish_financial_total(
+    findings: list[Any],
+) -> tuple[str | None, str, str | None]:
+    """Publish a confirmed total, or withhold it when a rate conflict is unresolved.
+
+    A finished clean audit has no conflict and stays ``confirmed`` with a null
+    amount. A null amount is not used to hide an unresolved conflict.
+    """
+    calculations = [
+        item.calculation
+        for item in findings
+        if getattr(item, "calculation", None) is not None
+    ]
+    amount, status, reason = summarise_financial_total(calculations)
+    conflict = _unresolved_conflict(findings)
+    if conflict is None:
+        return amount, status, reason
+    return None, "review", conflict
+
+
+def _unresolved_conflict(findings: list[Any]) -> str | None:
+    markers = (
+        "conflicting contract",
+        "conflicting billed",
+        "incompatible hourly rates",
+    )
+    for item in findings:
+        reason = getattr(item, "review_reason", None)
+        summary = getattr(item, "summary", None)
+        for text in (reason, summary):
+            if not isinstance(text, str):
+                continue
+            folded = text.casefold()
+            if any(marker in folded for marker in markers):
+                return text
+    return None
 
 
 def confirmed_financial_total(calculations: list[FinancialCalculation]) -> str | None:

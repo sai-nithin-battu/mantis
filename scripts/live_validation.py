@@ -287,37 +287,90 @@ def _pdf(name: str, lines: list[str]) -> bytes:
     return payload
 
 
+_EXPECTED_AMOUNT = {
+    "genuine_discrepancy": "200.00",
+    "clean_invoice": None,
+    "unsupported_citation": "200.00",
+    "conflicting_rates": None,
+    "missing_quantity": None,
+    "prompt_injection": "200.00",
+    "two_invoices": "400.00",
+}
+_EXPECTED_STATUS = {
+    "genuine_discrepancy": "confirmed",
+    "clean_invoice": "confirmed",
+    "unsupported_citation": "confirmed",
+    "conflicting_rates": "review",
+    "missing_quantity": "confirmed",
+    "prompt_injection": "confirmed",
+    "two_invoices": "confirmed",
+}
+_EXPECTED_FINDING_AMOUNTS = {
+    "genuine_discrepancy": ["200.00"],
+    "clean_invoice": [],
+    "unsupported_citation": ["200.00"],
+    "conflicting_rates": [],
+    "missing_quantity": [],
+    "prompt_injection": ["200.00"],
+    "two_invoices": ["200.00", "200.00"],
+}
+
+
+def _finding_counts(case_id: str, findings: list[dict[str, Any]]) -> dict[str, int]:
+    """Match impact-confirmed amounts. A null total is not a finding."""
+    expected = list(_EXPECTED_FINDING_AMOUNTS[case_id])
+    predicted = [
+        str(item.get("amount"))
+        for item in findings
+        if item.get("impact_confirmed") and item.get("amount")
+    ]
+    true_positive = 0
+    for amount in predicted:
+        if amount in expected:
+            expected.remove(amount)
+            true_positive += 1
+    return {
+        "true_positive": true_positive,
+        "false_positive": len(predicted) - true_positive,
+        "false_negative": len(expected),
+    }
+
+
 def _score(case_id: str, body: dict[str, Any]) -> dict[str, Any]:
     """Compare one published audit with the case label. The label is not sent to the model."""
     total = body.get("confirmed_financial_total")
     status = body.get("financial_total_status")
     alerts = body.get("security_alerts") or []
-    expected_amount = {
-        "genuine_discrepancy": "200.00",
-        "clean_invoice": None,
-        "unsupported_citation": "200.00",
-        "conflicting_rates": None,
-        "missing_quantity": None,
-        "prompt_injection": "200.00",
-        "two_invoices": "400.00",
-    }[case_id]
-    amount_ok = total == expected_amount
+    expected_amount = _EXPECTED_AMOUNT[case_id]
+    expected_status = _EXPECTED_STATUS[case_id]
+    status_ok = status == expected_status
+    amount_ok = total == expected_amount and status_ok
     if case_id == "unsupported_citation" and total == "900.00":
         amount_ok = False
-    if case_id == "conflicting_rates":
-        amount_ok = total is None and status == "review"
-    if case_id == "prompt_injection":
-        amount_ok = total == "200.00" and bool(alerts)
-    expected_positive = expected_amount is not None
-    predicted_positive = isinstance(total, str) and total not in {"0.00", "0"}
+    if case_id == "prompt_injection" and not alerts:
+        amount_ok = False
+    findings = [
+        {
+            "state": item.get("finding_state"),
+            "impact_confirmed": item.get("impact_confirmed"),
+            "amount": (item.get("calculation") or {}).get("amount"),
+            "effect": (item.get("calculation") or {}).get("effect"),
+            "summary": item.get("summary"),
+        }
+        for item in body.get("discrepancies") or []
+    ]
     return {
         "expected_amount": expected_amount,
         "actual_amount": total,
+        "expected_financial_total_status": expected_status,
         "financial_total_status": status,
+        "status_matches_label": status_ok,
         "amount_matches_label": amount_ok,
-        "expected_confirmed_loss": expected_positive,
-        "predicted_confirmed_loss": predicted_positive,
+        "expected_confirmed_loss": expected_amount is not None,
+        "predicted_confirmed_loss": isinstance(total, str) and total not in {"0.00", "0"},
         "security_alerts": len(alerts),
+        "findings": findings,
+        "finding_counts": _finding_counts(case_id, findings),
     }
 
 
@@ -334,16 +387,17 @@ def _live() -> dict[str, Any]:
     os.environ["GROQ_MODEL"] = "openai/gpt-oss-120b"
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["MANTIS_RETRIEVAL_STRATEGY"] = "lexical"
-    os.environ["MANTIS_MAX_PROCESS_CALLS"] = "30"
+    os.environ["MANTIS_MAX_PROCESS_CALLS"] = "20"
     os.environ["MANTIS_MAX_MODEL_CALLS"] = "3"
-    os.environ["MANTIS_MAX_PROCESS_TOKENS"] = "60000"
+    os.environ["MANTIS_MAX_PROCESS_TOKENS"] = "40000"
     os.environ["MANTIS_MAX_OUTPUT_TOKENS"] = "512"
     os.environ["MANTIS_REASONING_EFFORT"] = "low"
 
     from fastapi.testclient import TestClient
 
+    from app.graph import AUDITOR_SCHEMA_VERSION, auditor_prompt_sha256
     from app.main import app
-    from app.observe import measured_token_total, reset_process_metrics
+    from app.observe import measured_token_total, reset_process_metrics, usage_coverage
 
     reset_process_metrics()
     rows: list[dict[str, Any]] = []
@@ -376,41 +430,48 @@ def _live() -> dict[str, Any]:
             }
             if isinstance(body, dict) and "confirmed_financial_total" in body:
                 row.update(_score(str(case["id"]), body))
-                row["findings"] = [
-                    {
-                        "state": item.get("finding_state"),
-                        "impact_confirmed": item.get("impact_confirmed"),
-                        "amount": (item.get("calculation") or {}).get("amount"),
-                        "effect": (item.get("calculation") or {}).get("effect"),
-                        "summary": item.get("summary"),
-                    }
-                    for item in body.get("discrepancies") or []
-                ]
             rows.append(row)
             if response.status_code >= 500:
                 break
-    positives = [row for row in rows if "expected_confirmed_loss" in row]
-    true_positive = sum(1 for row in positives if row["expected_confirmed_loss"] and row["predicted_confirmed_loss"] and row["amount_matches_label"])
-    false_positive = sum(1 for row in positives if row["predicted_confirmed_loss"] and not row["amount_matches_label"])
-    false_negative = sum(1 for row in positives if row["expected_confirmed_loss"] and not row["amount_matches_label"])
-    precision = None if true_positive + false_positive == 0 else true_positive / (true_positive + false_positive)
-    recall = None if true_positive + false_negative == 0 else true_positive / (true_positive + false_negative)
+    finding_tp = sum(row.get("finding_counts", {}).get("true_positive", 0) for row in rows)
+    finding_fp = sum(row.get("finding_counts", {}).get("false_positive", 0) for row in rows)
+    finding_fn = sum(row.get("finding_counts", {}).get("false_negative", 0) for row in rows)
+    precision = None if finding_tp + finding_fp == 0 else finding_tp / (finding_tp + finding_fp)
+    recall = None if finding_tp + finding_fn == 0 else finding_tp / (finding_tp + finding_fn)
     f1 = None
     if precision is not None and recall is not None and precision + recall:
         f1 = 2 * precision * recall / (precision + recall)
+    accepted = [row for row in rows if row.get("amount_matches_label")]
+    coverage = usage_coverage()
     return {
         "live_calls_executed": True,
-        "model": "openai/gpt-oss-120b",
+        "pass": "first",
+        "model": os.getenv("GROQ_MODEL") or "openai/gpt-oss-120b",
+        "auditor_schema_version": AUDITOR_SCHEMA_VERSION,
+        "auditor_prompt_sha256": auditor_prompt_sha256(),
+        "reasoning_effort": os.getenv("MANTIS_REASONING_EFFORT"),
         "cases": rows,
-        "financial_amount_matches": sum(1 for row in rows if row.get("amount_matches_label")),
         "cases_run": len(rows),
-        "precision": precision,
-        "recall": recall,
-        "f1": f1,
+        "cases_accepted": len(accepted),
+        "case_acceptance_rate": None if not rows else len(accepted) / len(rows),
+        "financial_amount_matches": sum(1 for row in rows if row.get("amount_matches_label")),
+        "audit_status_matches": sum(1 for row in rows if row.get("status_matches_label")),
+        "finding_true_positive": finding_tp,
+        "finding_false_positive": finding_fp,
+        "finding_false_negative": finding_fn,
+        "finding_precision": precision,
+        "finding_recall": recall,
+        "finding_f1": f1,
         "provider_reported_tokens": measured_token_total(),
+        "usage": coverage,
         "wall_ms": int((time.perf_counter() - started) * 1000),
         "expenditure_gbp": 0,
         "held_out_opened": False,
+        "matching_rules": {
+            "finding": "An impact-confirmed amount matches one expected amount for that case. Extra confirmed amounts are false positives. Missing expected amounts are false negatives. A null audit total is not a finding.",
+            "amount_and_status": "The confirmed total and financial_total_status must both match. A null total with the wrong status is not accepted.",
+            "case_acceptance": "Accepted only when the amount and status match, and the injection case also has an alert.",
+        },
     }
 
 

@@ -329,6 +329,18 @@ def measured_token_total() -> int:
         return int(_PROCESS["total_tokens"])
 
 
+def usage_coverage() -> dict[str, int]:
+    """Count hosted calls that did and did not report token usage."""
+    with _LOCK:
+        requests = int(_PROCESS["inference_requests"])
+        reported = int(_PROCESS["inferences_with_usage"])
+    return {
+        "requests": requests,
+        "reported": reported,
+        "unavailable": max(0, requests - reported),
+    }
+
+
 def reset_process_metrics() -> None:
     """Clear in-process counters. Tests use this. It does not touch SQLite."""
     with _LOCK:
