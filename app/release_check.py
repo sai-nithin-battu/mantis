@@ -12,8 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 def main() -> int:
     errors: list[str] = []
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
-    if "USER mantis" not in dockerfile:
-        errors.append("Dockerfile does not drop to the mantis user")
+    entrypoint = (ROOT / "docker" / "entrypoint.sh").read_text(encoding="utf-8")
+    if "runuser --user mantis" not in entrypoint:
+        errors.append("The entrypoint does not drop to the mantis user")
     if "HF_HUB_OFFLINE=1" not in dockerfile:
         errors.append("Dockerfile does not keep the embedding download off")
     if ".env" in dockerfile and "COPY .env" in dockerfile:

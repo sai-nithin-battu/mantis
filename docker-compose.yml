@@ -1,7 +1,6 @@
-# Local Compose file. It was not executed in this environment: Docker is not installed.
-# The default service is the API on loopback. The worker, PostgreSQL, and n8n
-# are profiles. SQLite has one writer, so do not scale the worker past one
-# process, and do not run a second API against the same jobs file.
+# Local Compose file. The API is published on loopback. The worker, PostgreSQL,
+# and n8n are profiles. SQLite has one writer, so do not scale the worker past
+# one process, and do not run a second API against the same jobs file.
 # Embedding weights are mounted at /models. The container does not download them.
 
 services:
@@ -23,8 +22,9 @@ services:
     mem_limit: 1g
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
-      interval: 30s
+      interval: 10s
       timeout: 3s
+      start_period: 20s
       retries: 3
 
   worker:
@@ -39,6 +39,8 @@ services:
       - mantis-data:/data
       - ${MANTIS_MODEL_DIR:-./.fastembed}:/models:ro
     mem_limit: 1g
+    healthcheck:
+      disable: true
     depends_on:
       api:
         condition: service_healthy

@@ -28,7 +28,8 @@ COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod 755 /entrypoint.sh \
     && chown -R mantis:mantis /app
 
-USER mantis
+# The entrypoint drops to mantis with runuser. Root is used only to prepare /data.
+USER root
 
 EXPOSE 8000
 
