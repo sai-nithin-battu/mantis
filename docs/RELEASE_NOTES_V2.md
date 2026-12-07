@@ -1,5 +1,17 @@
 # Mantis v2 local engineering preview
 
+## 2.0.0-preview.2
+
+Prepared locally. Not tagged and not published. The application version constant is `2.0.0-preview.2`.
+
+The hosted auditor uses Groq strict JSON schema on `openai/gpt-oss-120b`. The verifier still decides citations and the Decimal total. An unresolved rate conflict is `financial_total_status=review`. A clean audit with no conflict stays `confirmed` and a null total.
+
+The first synthetic live pass is recorded in `docs/LIVE_VALIDATION_PLAN.md` and the changelog. Seven of seven development cases were accepted. That figure is not an independent evaluation and the held-out split was not opened. `BENCHMARKS.md` is unchanged. The image tag `mantis:ci` was built on this machine and was not pushed.
+
+Hosted inference remains off unless `MANTIS_LIVE_INFERENCE=1`, `MANTIS_PROVIDER=groq`, an allowlisted model, and `GROQ_API_KEY` are all set.
+
+## 2.0.0-preview.1
+
 These notes describe the engineering preview `2.0.0-preview.1`. Human review is postponed, so evaluation figures stay provisional. This is not a production release.
 
 ## What changed since v1.0.0

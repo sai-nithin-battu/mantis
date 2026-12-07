@@ -4,16 +4,16 @@ All notable changes to Mantis are recorded here. The format follows Keep a Chang
 
 Dates are in UTC.
 
-## Unreleased
+## 2.0.0-preview.2 - prepared, not tagged
 
-Local development on `cursor/live-validation-plan-5981`. Not tagged and not pushed.
+Prepared on `cursor/live-validation-plan-5981`. Not pushed, not merged, and not tagged. This is not an independent or held-out evaluation.
 
-- The hosted auditor asks Groq for strict JSON schema (`method=json_schema`, `strict=true`) on a small finding object. The model does not set verification, review state, or the Decimal calculation.
-- `reasoning_effort` defaults to `low` on ChatGroq. `MANTIS_REASONING_EFFORT=off` leaves it unset.
-- `tool_use_failed` and `json_validate_failed` are `invalid_response`. They are not retried as an outage and they do not switch to the 20B model.
-- A process token ceiling (`MANTIS_MAX_PROCESS_TOKENS`, default 60,000) refuses the next hosted call when the character estimate plus reported tokens would pass it.
-- Offline regression on 7 December 2026: `196 passed, 3 skipped, 26 deselected` with `pytest -m "not embedding and not external"` after the hours-line tests. Blocking gates passed.
-- Live Groq on the free plan, `openai/gpt-oss-120b`, strict JSON schema, 7 December 2026. The seven-case script confirmed £200.00, a clean invoice with no loss, £200.00 while rejecting a GBP 900 narrative, no confirmed loss when hours were missing, £200.00 with two injection alerts, and no confirmed loss when the contract stated both £100 and £120. That conflict finding stayed unverified, and `financial_total_status` stayed `confirmed` rather than `review`. The same script returned one £200.00 finding for two invoices. A repeated call after the per-invoice instruction returned two verified £200.00 findings and a confirmed total of £400.00. Citation verification was 1.0 wherever citations were evaluated, and null on the clean invoice. Provider-reported tokens on the measured calls were 14,948. Two earlier auditor calls did not return usage. Expenditure: £0. This is not a held-out evaluation.
+Frozen implementation for the live suite: `ce5b9ba7b36f9cbe4711904921850f489ed681bc`. Model `openai/gpt-oss-120b`. Auditor schema `auditor-batch-1`. Auditor prompt SHA-256 `d1721f4fbb06d7d5b578da8ec46d91d0303b03a8aabd020e05926f78a98613b7`. `reasoning_effort=low`. Retrieval `lexical`. `HF_HUB_OFFLINE=1`. Caps for that run: 20 chat completions, 40,000 provider-reported tokens, 512 output tokens.
+
+- Unresolved contract or billed-rate conflicts publish `financial_total_status=review` and a null total. A clean audit with no conflict stays `confirmed` with a null total.
+- A missing hours line is attached only when it sits beside the cited billed rate in the same invoice section, and a stray hours line in that section is not paired to another rate.
+- First live pass, 7 December 2026, 04:45 Europe/London, no later substitution: 7 of 7 cases accepted. Finding-level precision, recall, and F1 were 1.0 on 5 expected impact-confirmed amounts (0 false positives, 0 false negatives). Audit-status accuracy 7 of 7. Confirmed amounts: £200.00, no loss, £200.00 (not £900), withheld, no loss, £200.00 with 2 injection alerts, £400.00. Citation rate 1.0 on the six cases that evaluated citations; the clean invoice evaluated none, so its rate is null. Provider-reported tokens 11,215 across 14 requests, 0 requests with unavailable usage. Wall time 30.3 seconds, including the 3-second gaps. Expenditure £0.
+- Offline tests after the freeze: `201 passed, 3 skipped, 26 deselected` excluding embedding and external tests. Cached embedding tests: `26 passed`. PostgreSQL job-store test: `1 passed, 1 deselected`. Blocking gates passed. Image `mantis:ci` built locally and not published. `BENCHMARKS.md` was not changed.
 
 ## 2.0.0-preview.1 - 2026-12-07
 

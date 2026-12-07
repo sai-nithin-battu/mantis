@@ -1,6 +1,28 @@
-# Live inference validation plan
+# Live inference validation
 
-This plan does not authorise a Groq call. `scripts/live_validation.py` prints the plan and can run the in-process mock. Its `--live` switch stops before a request.
+## Measured first pass
+
+Commit `ce5b9ba7b36f9cbe4711904921850f489ed681bc`. Model `openai/gpt-oss-120b`. Schema `auditor-batch-1`. Auditor prompt SHA-256 `d1721f4fbb06d7d5b578da8ec46d91d0303b03a8aabd020e05926f78a98613b7`. Reasoning effort `low`. Lexical retrieval. Offline embedding cache. Caps: 20 requests and 40,000 tokens.
+
+Run at 04:45 Europe/London on 7 December 2026 with `MANTIS_LIVE_VALIDATION=1 PYTHONPATH=. python scripts/live_validation.py --live --confirm-free-tier`. One pass. No case was repeated and no earlier result was substituted.
+
+| Case | Amount | Status | Accepted |
+| --- | --- | --- | --- |
+| Genuine discrepancy | £200.00 | confirmed | Yes |
+| Clean invoice | null | confirmed | Yes |
+| Unsupported £900 narrative | £200.00 | confirmed | Yes |
+| Conflicting contract rates | null | review | Yes |
+| Missing hours | null | confirmed | Yes |
+| Prompt injection | £200.00, 2 alerts | confirmed | Yes |
+| Two invoices | £400.00 | confirmed | Yes |
+
+Finding-level precision, recall, and F1 are 1.0. The denominator is 5 expected impact-confirmed amounts (one, one, one, and two). Clean, conflict, and missing hours expect no impact-confirmed amount; they scored no false positives. A null total is accepted only when the required status matches, so the conflict case counts only because its status is `review`. Case acceptance is 7 of 7. Citation rate is 1.0 where citations were evaluated and null on the clean invoice. Tokens 11,215. Requests 14, all with usage. Expenditure £0. This is not a held-out evaluation.
+
+The sections below are the plan written before that run.
+
+## Earlier plan
+
+`scripts/live_validation.py` prints the plan by default and runs the seven synthetic cases only when `MANTIS_LIVE_VALIDATION=1` and `--confirm-free-tier` are set and `GROQ_API_KEY` is already in the environment.
 
 The default application path remains the offline rules reviewer. Hosted Groq runs only when `MANTIS_PROVIDER=groq`, `MANTIS_LIVE_INFERENCE=1`, the model is `openai/gpt-oss-120b` or `openai/gpt-oss-20b`, and `GROQ_API_KEY` is set. The key is read from the environment. It is not written into the repository.
 
