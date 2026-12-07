@@ -68,7 +68,7 @@ Local: image built, uid 10001, Python 3.11.18, 267,744,074 bytes, health check p
 
 ## CI/CD
 
-Configuration: unit tests and embedding tests are separate. A missing cache fails with `INTEGRATION PREREQUISITE UNAVAILABLE`. GitHub Actions was not executed for this release. The historical v1 run is a different commit.
+Configuration: unit tests and embedding tests are separate. GitHub Actions run 47736442583 passed the offline suite. The embedding tests were not executed because the runner had no cache. That line is `INTEGRATION PREREQUISITE UNAVAILABLE`, not a retrieval pass. The historical v1 run is a different commit.
 
 ## Terraform
 

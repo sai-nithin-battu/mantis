@@ -10,8 +10,8 @@ Status words mean only what was done in this workspace. A file on disk is not a 
 | PostgreSQL | Locally tested | Docker `postgres:16-alpine` on `127.0.0.1:5432`. Alembic, claims, fencing, `Numeric` £200.00, and `pg_dump` / `pg_restore` passed. This is not Azure Database for PostgreSQL |
 | pgvector | Not a working adapter | `describe()["tested"]` is false. `connect` raises `PgVectorUntested`. No extension was installed |
 | Docker | Image built locally | `mantis:preview`, 267,744,074 bytes, Python 3.11.18, uid 10001. Not published |
-| Docker Compose | Locally tested | API healthy on `127.0.0.1:8000`. One worker. Shared volume. Synthetic £200.00 job. Restart kept the row. Container-to-container TCP works after the host's stale `iptables-legacy` FORWARD policy was set back to ACCEPT. Docker 29 writes the bridge rules to `iptables-nft`. The Compose file was not the cause |
-| GitHub Actions | Prepared, not executed | `.github/workflows/ci.yml`. No GitHub run was started |
+| Docker Compose | Locally tested | API healthy on `127.0.0.1:8000`. One worker. Shared volume. Synthetic £200.00 job. Restart kept the row. Container-to-container TCP failed while `iptables-legacy` FORWARD was DROP and Docker 29's bridge accepts lived only in `iptables-nft`. FORWARD was set to ACCEPT to confirm that diagnosis, then restored to DROP. The permissive policy was not left in place |
+| GitHub Actions | Executed | Run 47736442583 passed. Offline tests 180 passed, 3 skipped, 26 deselected on Python 3.11 and 3.12. Embedding tests were not executed: `INTEGRATION PREREQUISITE UNAVAILABLE`. PostgreSQL job 1 passed, 1 deselected. Image build passed and was not published |
 | Terraform | Validated, not applied | Terraform 1.9.8, azurerm 3.117.1, `fmt -check`, `init -backend=false`, `validate`. No credentials |
 | Azure | Not deployed | No blob adapter. No subscription. Validation is not a deployment |
 | MCP | Locally tested | Fixture and repository stdio tests. No network listener |

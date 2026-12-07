@@ -1,6 +1,6 @@
 # Mantis v2 local engineering preview
 
-These notes describe `develop/v2.0`. They are not a published GitHub release. The application version is `2.0.0-preview.1`. No tag was created. Human review is postponed, so evaluation figures stay provisional.
+These notes describe the engineering preview `2.0.0-preview.1`. Human review is postponed, so evaluation figures stay provisional. This is not a production release.
 
 ## What changed since v1.0.0
 
@@ -15,7 +15,6 @@ v1.0.0 remains commit `d22cd4cc3071baac235c48611629ee747faa997a`.
 - A model gateway that defaults to the offline rules reviewer.
 - JSON logs and in-memory traces.
 - An unsigned 48-case dataset, a development score, and software gates. The held-out split was not run.
-- A published image, a GitHub Actions run of this workflow, and an applied Azure deployment. The image and Terraform validate ran locally.
 
 ## How to run the preview
 
@@ -23,10 +22,14 @@ Install from `requirements-dev.txt`. Prepare the FastEmbed cache described in `d
 
 ## What this preview does not include
 
-A hosted-model quality score, a human-signed dataset, a published image, a GitHub Actions run of this workflow, or a cloud deployment. The image and PostgreSQL 16 were exercised locally. pgvector and Azure were not.
+A hosted-model quality score, a human-signed dataset, a published container image, or a cloud deployment. pgvector is not connected. Azure was validated and not applied.
 
-## Measured on this machine
+## Measured results
 
-Python 3.12.3. Full local suite 204 passed, 1 skipped. Gates passed. Development F1 20/27 on unsigned labels. Dense retrieval precision@1 1.000 on 19 scored queries, with 5/5 false hits when no clause was relevant.
+Local Python 3.12.3, with the FastEmbed cache present: 206 passed, 3 skipped. The three skips are the PostgreSQL tests when `MANTIS_POSTGRES_TEST_URL` is unset. With that URL set, the PostgreSQL job-store tests passed, including backup restore. Gates passed, including the dense-retrieval gate.
+
+GitHub Actions on Python 3.11 and 3.12, run 47736442583: offline tests **180 passed, 3 skipped, 26 deselected**. The deselected tests are the embedding marker. Embedding pytest was **not executed**. The runner printed `INTEGRATION PREREQUISITE UNAVAILABLE` and did not download weights. That is not a retrieval pass. The PostgreSQL job **passed 1 and deselected 1** (the dump restore). The image build passed and was not published. On Python 3.11 the arithmetic, injection, and upload gates passed. The dense-retrieval gate was recorded non-blocking because the cache was absent.
+
+Development F1 20/27 is on unsigned labels. Dense retrieval precision@1 1.000 on 19 scored queries, with 5/5 false hits when no clause was relevant. Those retrieval figures used a prepared local cache. They were not reproduced on the GitHub runner.
 
 `BENCHMARKS.md` is unchanged and is not a v2 result.

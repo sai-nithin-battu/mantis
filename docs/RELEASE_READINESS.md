@@ -2,7 +2,7 @@
 
 Recommended classification: **local engineering preview `2.0.0-preview.1`**.
 
-The container image, Compose, and a local PostgreSQL 16 instance were exercised on the remote Ubuntu builder. GitHub Actions, image publishing, and Azure were not. Human review of the labels is postponed.
+The container image, Compose, and a local PostgreSQL 16 instance were exercised on the remote Ubuntu builder. GitHub Actions run 47736442583 passed for the offline suite, the PostgreSQL job, and the image build. Embedding tests were not executed on that runner. The image was not published. Azure was not applied. Human review of the labels is postponed.
 
 No readiness percentage is assigned.
 
@@ -11,12 +11,12 @@ No readiness percentage is assigned.
 | Question | Evidence | Ready |
 | --- | --- | --- |
 | Can a person run the synthetic offline demo locally? | `scripts/release_demo.py` completed | Yes |
-| Did the offline suite pass on this machine? | 204 passed, 1 skipped, gates exit 0, Python 3.12.3 | Yes |
+| Did the offline suite pass on this machine? | 206 passed, 3 skipped, with the cache present, Python 3.12.3 | Yes |
 | Are labels human-validated? | `pending_human_review` | No |
 | Was the held-out split executed? | Refused by the runner | No |
 | Was live Groq or Pinecone called? | Keys unset, switch unset | No |
-| Is installation bit-for-bit reproducible? | Direct requirements only. `pip check` passed. No lock file | Partially |
-| Will a fresh CI runner verify dense retrieval? | Only if a cache is prepared. Otherwise the job exits 2 and must be reported as not run | Not executed on GitHub |
+| Is installation bit-for-bit reproducible? | The image installs `requirements.lock`. `requirements.txt` remains unpinned | Image lock only |
+| Will a fresh CI runner verify dense retrieval? | Run 47736442583 deselected 26 embedding tests and printed `INTEGRATION PREREQUISITE UNAVAILABLE`. That is not a pass | Not executed on GitHub |
 | Was the image built? | `mantis:preview`, 267,744,074 bytes, uid 10001, Python 3.11.18. Not published | Built locally |
 | Does Compose share jobs and uploads between API and worker? | Shared volume. Synthetic job completed at £200.00. Row survived a restart | Yes, on this machine |
 | Is SQLite a cloud database? | One writer | No |
@@ -34,7 +34,7 @@ No readiness percentage is assigned.
 
 ## Outstanding infrastructure tests
 
-- GitHub Actions on Python 3.11 and 3.12. The workflow is prepared. It has not run on GitHub.
+- Dense retrieval on a fresh GitHub runner. The offline jobs passed. The embedding tests were not executed.
 - An object-storage adapter, which does not exist yet.
 - pgvector. The interface raises and no extension was installed.
 - Publishing the image and applying the Azure sketch. n8n's local synthetic run is recorded in `docs/DEPLOYMENT_VERIFICATION.md`.
@@ -49,7 +49,7 @@ Additional expenditure for this preparation: £0. No paid API, no cloud resource
 
 1. Unsigned labels and an unexecuted held-out split.
 2. No live-model measurement on the v2 set.
-3. GitHub Actions has not executed this workflow, and the image was not published.
+3. GitHub Actions did not execute the embedding tests, and the image was not published.
 4. Cloud persistence is a validated sketch without the application adapters.
 5. Shared-secret access and a single SQLite writer.
 
