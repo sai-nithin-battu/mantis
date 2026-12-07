@@ -27,12 +27,12 @@ Parse the PDFs, retrieve the policy clauses that belong to that audit, and run a
 ```mermaid
 flowchart LR
   pdf["PDF upload"] --> api["FastAPI"]
-  api --> graph["LangGraph"]
-  graph --> rules["Offline rules reviewer"]
-  graph --> verify["Citation and Decimal checks"]
-  graph --> store["SQLite"]
+  api --> orchestration["LangGraph"]
+  orchestration --> rules["Offline rules reviewer"]
+  orchestration --> verify["Citation and Decimal checks"]
+  orchestration --> store["SQLite"]
   worker["Worker"] --> store
-  worker --> graph
+  worker --> orchestration
 ```
 
 The default path is local SQLite and the offline rules reviewer. PostgreSQL 16 was tested on this machine for the job store. pgvector still refuses to connect. Live Groq was not enabled. The Azure sketch validates as Terraform and was not applied.
@@ -122,7 +122,7 @@ Regression gates:
 HF_HUB_OFFLINE=1 FASTEMBED_CACHE_PATH=/path/to/cache PYTHONPATH=. python -m evaluations.gates
 ```
 
-The GitHub Actions workflow in `.github/workflows/ci.yml` has the same split. It has not been executed on GitHub for this release.
+The GitHub Actions workflow in `.github/workflows/ci.yml` has the same split. On `main`, run [47737939299](https://github.com/sai-nithin-battu/mantis/actions/runs/47737939299) succeeded. Python 3.11 and 3.12 each ran the offline unit tests: 180 passed, 3 skipped, and 26 deselected. Those 26 carry the embedding marker, so embedding pytest was not executed. The runner printed `INTEGRATION PREREQUISITE UNAVAILABLE` and did not download weights. Regression gates ran on Python 3.11 and were skipped on Python 3.12. On 3.11 the dense-retrieval gate was non-blocking because the cache was absent. The PostgreSQL job passed 1 test and deselected the backup restore. The image build passed and the image was not published.
 
 ## Running development evaluations
 
@@ -190,7 +190,7 @@ n8n 1.76.1, on the same Compose network, submitted the synthetic invoice and pol
 - SQLite does not scale horizontally. Uploaded PDFs and checkpoint files are outside the database backup.
 - Dense retrieval returns the nearest chunk when nothing is relevant.
 - Closed rules do not cover every genuine discrepancy a person might label.
-- GitHub Actions run 47736442583 passed the offline tests (180 passed, 3 skipped, 26 deselected on Python 3.11 and 3.12). Embedding tests were not executed: `INTEGRATION PREREQUISITE UNAVAILABLE`. The image was built and was not published.
+- GitHub Actions run [47737939299](https://github.com/sai-nithin-battu/mantis/actions/runs/47737939299) on `main` passed. Offline tests were 180 passed, 3 skipped, and 26 deselected on Python 3.11 and 3.12. Embedding tests were not executed: `INTEGRATION PREREQUISITE UNAVAILABLE`. Regression gates ran on 3.11 and were skipped on 3.12. The image was built and was not published.
 - n8n ran locally against the Compose API. It does not send email or call a payment system.
 - Azure has no blob adapter. pgvector is not connected.
 - Labels are unsigned. Human review of the development set is postponed. The held-out split was not executed.
