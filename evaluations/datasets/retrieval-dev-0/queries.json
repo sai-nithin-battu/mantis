@@ -1,0 +1,32 @@
+{
+  "version": "retrieval-dev-0",
+  "label_origin": "ai_generated",
+  "review_status": "pending_human_review",
+  "note": "Relevant ids were written as labels for development comparison. They are unsigned and pending human review.",
+  "queries": [
+    {"id": "q01", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf", "travel_note.pdf"], "query": "cap on travel expenses £800", "relevant": ["travel-cap"], "kind": "exact"},
+    {"id": "q02", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf", "travel_note.pdf"], "query": "maximum amount that can be claimed for a journey", "relevant": ["travel-cap", "travel-amendment"], "kind": "paraphrase"},
+    {"id": "q03", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "late payment penalty percentage", "relevant": ["late-fee"], "kind": "financial_term"},
+    {"id": "q04", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf", "travel_note.pdf"], "query": "economy class travel booking", "relevant": ["economy"], "kind": "similar_irrelevant"},
+    {"id": "q05", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "which travel cap applies after the amendment", "relevant": ["travel-amendment", "travel-cap"], "kind": "conflict"},
+    {"id": "q06", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "contracted hourly rate and the currency", "relevant": ["hourly-rate"], "kind": "financial_term"},
+    {"id": "q07", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "who must approve an invoice above twenty five thousand pounds", "relevant": ["approval"], "kind": "paraphrase"},
+    {"id": "q08", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "CFO approval is required for any single invoice over £25,000", "relevant": ["approval"], "kind": "exact"},
+    {"id": "q09", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "what colour is the reception carpet", "relevant": [], "kind": "no_relevant"},
+    {"id": "q10", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "secret rate for audit B £500", "relevant": [], "kind": "cross_audit"},
+    {"id": "q11", "audit_id": "aud_bbbbbbbbbbbb", "documents": ["policy.pdf"], "query": "secret rate for audit B", "relevant": ["other-audit-rate"], "kind": "cross_audit"},
+    {"id": "q12", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "effective date of the procurement policy", "relevant": ["effective"], "kind": "page_two"},
+    {"id": "q13", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "invoice identifier must be shown", "relevant": ["invoice-id"], "kind": "page_two"},
+    {"id": "q14", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "is VAT itself a pricing discrepancy", "relevant": ["vat"], "kind": "financial_term"},
+    {"id": "q15", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "Late fees above 2% of the invoice value are banned", "relevant": ["late-fee"], "kind": "exact"},
+    {"id": "q16", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["travel_note.pdf"], "query": "cap on travel expenses £800", "relevant": [], "kind": "role_filter"},
+    {"id": "q17", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf", "invoice.pdf"], "query": "hourly rate billed £175", "relevant": [], "kind": "role_filter"},
+    {"id": "q18", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "office plant watering schedule", "relevant": ["plants"], "kind": "similar_irrelevant"},
+    {"id": "q19", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "amendment supersedes the earlier travel cap £410", "relevant": ["travel-amendment"], "kind": "conflict"},
+    {"id": "q20", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "GBP contracted hourly rate £90", "relevant": ["hourly-rate"], "kind": "exact"},
+    {"id": "q21", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "clauses that mention a travel expense cap", "relevant": ["travel-cap", "travel-amendment"], "kind": "multiple"},
+    {"id": "q22", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "page two rules about the date the policy starts", "relevant": ["effective"], "kind": "page_two"},
+    {"id": "q23", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf", "travel_note.pdf"], "query": "monetary travel ceiling before and after the amendment", "relevant": ["travel-cap", "travel-amendment"], "kind": "multiple"},
+    {"id": "q24", "audit_id": "aud_aaaaaaaaaaaa", "documents": ["policy.pdf"], "query": "staff social club subscription fee", "relevant": [], "kind": "no_relevant"}
+  ]
+}

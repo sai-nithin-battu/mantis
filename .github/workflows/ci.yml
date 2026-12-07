@@ -2,13 +2,19 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop/v2.0]
   pull_request:
-    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
     steps:
       - name: Check out the repository
         uses: actions/checkout@v5
@@ -16,13 +22,101 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: python -m pip install -r requirements-dev.txt
 
-      - name: Run the test suite
+      - name: Check dependency consistency
+        run: python -m pip check
+
+      - name: Compile the application
+        run: python -m compileall -q app evaluations
+
+      - name: Check dataset checksums
+        working-directory: evaluations/datasets/v2-eval-0
+        run: sha256sum -c CHECKSUMS.sha256
+
+      - name: Validate deployment files
+        run: python -m app.release_check
+
+      - name: Run offline unit tests
         env:
           GROQ_API_KEY: ""
           PINECONE_API_KEY: ""
-        run: PYTHONPATH=. python -m pytest -v
+          HF_HUB_OFFLINE: "1"
+          FASTEMBED_CACHE_PATH: ${{ github.workspace }}/.fastembed
+        run: PYTHONPATH=. python -m pytest -q -m "not embedding and not external"
+
+      - name: Run local embedding integration tests
+        env:
+          GROQ_API_KEY: ""
+          PINECONE_API_KEY: ""
+          HF_HUB_OFFLINE: "1"
+          FASTEMBED_CACHE_PATH: ${{ github.workspace }}/.fastembed
+        run: |
+          if ! python -m app.model_cache; then
+            echo "Embedding tests were not executed. INTEGRATION PREREQUISITE UNAVAILABLE. Weights were not downloaded." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          PYTHONPATH=. python -m pytest -q -m embedding
+
+      - name: Run the regression gates
+        if: matrix.python-version == '3.11'
+        env:
+          GROQ_API_KEY: ""
+          PINECONE_API_KEY: ""
+          HF_HUB_OFFLINE: "1"
+          FASTEMBED_CACHE_PATH: ${{ github.workspace }}/.fastembed
+        run: PYTHONPATH=. python -m evaluations.gates
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: mantis
+          POSTGRES_PASSWORD: mantis-ci
+          POSTGRES_DB: mantis
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mantis"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Run the PostgreSQL job-store tests
+        env:
+          MANTIS_POSTGRES_TEST_URL: postgresql+psycopg://mantis:mantis-ci@127.0.0.1:5432/mantis
+          GROQ_API_KEY: ""
+          PINECONE_API_KEY: ""
+          HF_HUB_OFFLINE: "1"
+        run: PYTHONPATH=. python -m pytest -q tests/test_postgres_integration.py -k "not backup"
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+
+      - name: Build the image without publishing it
+        run: docker build --tag mantis:ci .
+
+# This workflow was not executed on GitHub from this environment.
+# It does not deploy, publish an image, or call Groq or Pinecone.
+# A runner without the FastEmbed cache records INTEGRATION PREREQUISITE
+# UNAVAILABLE for the embedding tests and the dense-retrieval gate. That is
+# not a pass, and it is not a download. The other gates still run.

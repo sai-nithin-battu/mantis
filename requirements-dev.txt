@@ -1,0 +1,6 @@
+-r requirements.txt
+-r requirements-optional.txt
+pytest
+httpx
+fpdf2
+psycopg[binary]>=3.2,<4

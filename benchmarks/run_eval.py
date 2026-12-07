@@ -3,7 +3,8 @@
 Two modes are reported for the same labelled packs:
 
 * ``raw_llm`` keeps every auditor finding, including unsupported quotes.
-* ``mantis_verified`` keeps a finding only when every citation is on the named page.
+* ``mantis_verified`` keeps a finding only when a closed rule validates the claim.
+  A copied quotation is not, by itself, a validated claim.
 
 ``--mock`` builds those two outputs locally so CI can check the metrics without
 calling Groq. Without the flag, each pack is run through the audit graph.
@@ -27,9 +28,10 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.graph import citation_is_supported, run_audit_pipeline, verify_discrepancies
+from app.graph import quote_found_on_page, run_audit_pipeline, verify_discrepancies
 from app.parser import extract_pages_from_pdf
 from app.schemas import Citation, Discrepancy
+from app.scope import AuditScope, new_audit_id
 
 HALLUCINATED_QUOTE = "The board waived every fee and approved this invoice in full."
 
@@ -166,7 +168,7 @@ def _score_one(
     for item in predictions:
         for citation in item.citations:
             score.citations += 1
-            if not citation_is_supported(citation, pages):
+            if not quote_found_on_page(citation, pages):
                 score.hallucinated_citations += 1
     return score
 
@@ -209,7 +211,7 @@ def mock_outputs(
             Discrepancy(
                 category=expected["category"],
                 severity="high",
-                summary=f"Labelled {expected['finding_id']} is present in the pack.",
+                summary=" ".join(str(item["quote"]) for item in expected["evidence"]),
                 financial_impact=None,
                 citations=citations,
             )
@@ -228,7 +230,7 @@ def mock_outputs(
 
 
 async def _run_graph(pages: list[dict[str, Any]]) -> dict[str, Any]:
-    run = run_audit_pipeline(pages)
+    run = run_audit_pipeline(pages, AuditScope(new_audit_id()))
     async for _event in run:
         pass
     if run.state is None:

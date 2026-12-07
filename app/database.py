@@ -7,6 +7,7 @@ back on failure.
 """
 
 import json
+import math
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -41,12 +42,29 @@ CREATE TABLE IF NOT EXISTS audits (
 
 
 class AuditMetrics(TypedDict):
-    """Aggregate figures exposed for production monitoring."""
+    """Aggregate figures exposed for production monitoring.
+
+    Averages, the median, and p95 use v2 rows only (``scoring_label``
+    ``confirmed``). v1 rows stay in ``legacy_audit_count`` and ``total_audits``.
+    ``avg_verification_rate`` is the share of citations found on the named
+    page. It is not model accuracy. Percentiles from fewer than 20 v2 audits
+    are descriptive only; ``latency_sample_size`` is that count.
+    """
 
     total_audits: int
     avg_latency_ms: float
     avg_risk_score: float
     avg_verification_rate: float
+    legacy_audit_count: int
+    confirmed_audit_count: int
+    latency_sample_size: int
+    latency_median_ms: float | None
+    latency_p95_ms: float | None
+    latency_note: str
+    verified_findings: int
+    unconfirmed_observations: int
+    confirmed_financial_calculations: int
+    verification_note: str
 
 
 @contextmanager
@@ -149,26 +167,123 @@ def list_audits(limit: int = 20) -> list[AuditResponse]:
     return [AuditResponse.model_validate_json(row["result_json"]) for row in rows]
 
 
-def get_metrics() -> AuditMetrics:
-    """Return audit volume and averages used for production monitoring.
+def _percentile(values: list[float], percent: float) -> float | None:
+    """Nearest-rank percentile. An empty list has no percentile."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = math.ceil((percent / 100) * len(ordered)) - 1
+    index = max(0, min(rank, len(ordered) - 1))
+    return ordered[index]
 
-    Averages are 0.0 when no audits have been stored.
+
+def _finding_counts(payload: dict[str, object]) -> tuple[int, int, int]:
+    """Count verified findings, unconfirmed findings, and confirmed losses."""
+    verified = 0
+    unconfirmed = 0
+    confirmed_money = 0
+    items = payload.get("discrepancies")
+    if not isinstance(items, list):
+        return 0, 0, 0
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        state = item.get("finding_state")
+        if state == "verified":
+            verified += 1
+        elif state == "unverified":
+            unconfirmed += 1
+        calculation = item.get("calculation")
+        if (
+            isinstance(calculation, dict)
+            and calculation.get("status") == "confirmed"
+            and calculation.get("effect") == "discrepancy"
+        ):
+            confirmed_money += 1
+    return verified, unconfirmed, confirmed_money
+
+
+def get_metrics() -> AuditMetrics:
+    """Return volume and v2 latency figures from stored audits.
+
+    Failed audits are not rows. Use the process counters for those.
+    Confirmed audits use the confirmed risk score. Rows saved before that
+    field existed are legacy and are not folded into the v2 averages,
+    because their score included unverified findings.
     """
     init_db()
     with get_connection() as connection:
-        row = connection.execute(
+        rows = connection.execute(
             """
-            SELECT
-                COUNT(*) AS total_audits,
-                AVG(latency_ms) AS avg_latency_ms,
-                AVG(risk_score) AS avg_risk_score,
-                AVG(citation_verification_rate) AS avg_verification_rate
+            SELECT latency_ms, citation_verification_rate, result_json
             FROM audits
             """
-        ).fetchone()
+        ).fetchall()
+    latencies: list[float] = []
+    rates: list[float] = []
+    confirmed_scores: list[float] = []
+    verified = 0
+    unconfirmed = 0
+    confirmed_money = 0
+    legacy = 0
+    for row in rows:
+        try:
+            payload = json.loads(row["result_json"])
+        except json.JSONDecodeError:
+            legacy += 1
+            continue
+        if not isinstance(payload, dict) or payload.get("scoring_label") != "confirmed":
+            legacy += 1
+            continue
+        latencies.append(float(row["latency_ms"] or 0))
+        rates.append(float(row["citation_verification_rate"] or 0))
+        score = payload.get("confirmed_risk_score", payload.get("risk_score", 0))
+        confirmed_scores.append(float(score or 0))
+        found, review, money = _finding_counts(payload)
+        verified += found
+        unconfirmed += review
+        confirmed_money += money
+    total = len(rows)
+    sample = len(latencies)
+
+    def _avg(values: list[float]) -> float:
+        if not values:
+            return 0.0
+        return sum(values) / len(values)
+
+    method = (
+        "Nearest-rank percentile of stored v2 rows. "
+        "The value is the time from the start of parsing through persistence. "
+        "Stage durations are separate log fields. "
+        "These rows are not a live benchmark."
+    )
+    if sample == 0:
+        latency_note = "No v2 audits are stored, so there is no latency percentile. " + method
+    elif sample < 20:
+        latency_note = (
+            f"Median and p95 use {sample} v2 audit(s). "
+            "Fewer than 20 samples is too small for a stable percentile. "
+            + method
+        )
+    else:
+        latency_note = f"Median and p95 use {sample} v2 audits. " + method
+
     return AuditMetrics(
-        total_audits=int(row["total_audits"] or 0),
-        avg_latency_ms=float(row["avg_latency_ms"] or 0.0),
-        avg_risk_score=float(row["avg_risk_score"] or 0.0),
-        avg_verification_rate=float(row["avg_verification_rate"] or 0.0),
+        total_audits=total,
+        avg_latency_ms=_avg(latencies),
+        avg_risk_score=_avg(confirmed_scores),
+        avg_verification_rate=_avg(rates),
+        legacy_audit_count=legacy,
+        confirmed_audit_count=sample,
+        latency_sample_size=sample,
+        latency_median_ms=_percentile(latencies, 50),
+        latency_p95_ms=_percentile(latencies, 95),
+        latency_note=latency_note,
+        verified_findings=verified,
+        unconfirmed_observations=unconfirmed,
+        confirmed_financial_calculations=confirmed_money,
+        verification_note=(
+            "Share of citations found on the named page for v2 audits. "
+            "This is not model accuracy."
+        ),
     )

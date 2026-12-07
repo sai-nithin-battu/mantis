@@ -28,8 +28,9 @@ def test_json_formatter_emits_one_object() -> None:
     )
     payload = json.loads(JsonFormatter().format(record))
     assert payload["level"] == "INFO"
-    assert payload["logger"] == "mantis"
-    assert payload["message"] == "Audit stored"
+    assert payload["service"] == "mantis"
+    assert payload["event"] == "Audit stored"
+    assert payload["version"]
     assert payload["timestamp"].endswith("Z")
 
 
@@ -57,14 +58,12 @@ def test_small_batch_scale_report_stays_offline(tmp_path: Path) -> None:
 def test_terraform_defines_the_production_resources() -> None:
     root = Path(__file__).resolve().parents[1] / "infra" / "terraform"
     main_tf = (root / "main.tf").read_text(encoding="utf-8")
-    assert 'name              = "/ecs/mantis"' in main_tf
-    assert "retention_in_days = 14" in main_tf
-    assert "days = 7" in main_tf
-    assert "aws_ecs_cluster" in main_tf
-    assert "aws_ecs_service" in main_tf
-    assert "aws_s3_bucket_server_side_encryption_configuration" in main_tf
-    assert "s3:PutObject" in main_tf
-    assert "logs:PutLogEvents" in main_tf
-    assert (root / "variables.tf").is_file()
+    variables = (root / "variables.tf").read_text(encoding="utf-8")
+    assert "azurerm_container_app" in main_tf
+    assert "azurerm_key_vault" in main_tf
+    assert "azurerm_user_assigned_identity" in main_tf
+    assert "enable_resources ?" in main_tf
+    assert "default     = false" in variables
+    assert "aws_ecs_cluster" not in main_tf
     assert (root / "outputs.tf").is_file()
     assert (root / "README.md").is_file()
