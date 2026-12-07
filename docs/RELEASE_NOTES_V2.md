@@ -2,7 +2,7 @@
 
 ## 2.0.0-preview.2
 
-Prepared locally. Not tagged and not published. The application version constant is `2.0.0-preview.2`.
+Published pre-release: [v2.0.0-preview.2](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.2). The application version constant is `2.0.0-preview.2`.
 
 The hosted auditor uses Groq strict JSON schema on `openai/gpt-oss-120b`. The verifier still decides citations and the Decimal total. An unresolved rate conflict is `financial_total_status=review`. A clean audit with no conflict stays `confirmed` and a null total.
 

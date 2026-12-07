@@ -4,9 +4,9 @@ All notable changes to Mantis are recorded here. The format follows Keep a Chang
 
 Dates are in UTC.
 
-## 2.0.0-preview.2 - prepared, not tagged
+## 2.0.0-preview.2 - 2026-12-07
 
-Prepared on `cursor/live-validation-plan-5981`. Not pushed, not merged, and not tagged. This is not an independent or held-out evaluation.
+Published pre-release: [v2.0.0-preview.2](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.2). This is not an independent or held-out evaluation.
 
 Frozen implementation for the live suite: `ce5b9ba7b36f9cbe4711904921850f489ed681bc`. Model `openai/gpt-oss-120b`. Auditor schema `auditor-batch-1`. Auditor prompt SHA-256 `d1721f4fbb06d7d5b578da8ec46d91d0303b03a8aabd020e05926f78a98613b7`. `reasoning_effort=low`. Retrieval `lexical`. `HF_HUB_OFFLINE=1`. Caps for that run: 20 chat completions, 40,000 provider-reported tokens, 512 output tokens.
 

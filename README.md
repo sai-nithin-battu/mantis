@@ -2,7 +2,7 @@
 
 Mantis is a local financial-audit desk. It reads synthetic contracts, invoices, and procurement policies, proposes discrepancies, and confirms a monetary loss only when a quote is on the named page and a Decimal calculation supports it.
 
-The published engineering preview is [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1) on `main`. `v2.0.0-preview.2` is prepared on this branch and is not tagged. It is not a production release and it has no enterprise deployment.
+The published engineering preview is [v2.0.0-preview.2](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.2) on `main`. [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1) remains in place. This is not a production release and it has no enterprise deployment.
 
 ## On this page
 
