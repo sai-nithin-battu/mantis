@@ -184,6 +184,21 @@ def _execute_job(
     return job_id
 
 
+def run_once_and_stay(
+    directory_for: Any,
+    owner: str = "local-worker",
+    *,
+    url: str | None = None,
+) -> None:
+    """Process one job. A failure is stored and does not leave this function."""
+    try:
+        run_once(directory_for, owner, url=url)
+    except Exception:
+        from app.observe import log_event
+
+        log_event("job_failed", stage="worker", outcome="error", error_category="parse")
+
+
 def serve_until_stopped(poll_seconds: float = 2.0) -> None:
     """Claim queued jobs until SIGTERM or SIGINT. This is one local worker.
 
@@ -199,7 +214,7 @@ def serve_until_stopped(poll_seconds: float = 2.0) -> None:
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
     while not stop.is_set():
-        run_once(lambda job_id: job_root() / job_id)
+        run_once_and_stay(lambda job_id: job_root() / job_id)
         stop.wait(poll_seconds)
 
 

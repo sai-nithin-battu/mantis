@@ -34,6 +34,13 @@ def test_n8n_definition_is_import_shaped_and_has_no_secret() -> None:
     assert "gsk_" not in rendered
     assert payload["meta"]["executed"] is False
     assert "n8n-nodes-base.emailSend" not in rendered
+    submit = next(node for node in payload["nodes"] if node["name"] == "Submit synthetic invoice")
+    fields = submit["parameters"]["bodyParameters"]["parameters"]
+    assert submit["typeVersion"] == 4.2
+    assert [field["name"] for field in fields] == ["files", "files"]
+    assert {field["parameterType"] for field in fields} == {"formBinaryData"}
+    assert "MANTIS_API_TOKEN" in rendered
+    assert "Bearer " in rendered and "Bearer ey" not in rendered
 
 
 def test_classification_keeps_verified_and_unverified_apart() -> None:
@@ -80,6 +87,35 @@ def test_api_workflow_uses_an_idempotency_key_and_bounds_polls(
         assert first["notification"]["channel"] == "local-record"
     assert second.status_code == 200
     assert second.json()["id"] == first["job_id"]
+
+
+def test_completed_job_publishes_findings_over_http(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MANTIS_DATABASE_URL", f"sqlite:///{tmp_path / 'jobs.sqlite'}")
+    monkeypatch.setenv("MANTIS_JOB_DIR", str(tmp_path / "files"))
+    reset_engines()
+    from app.main import app
+    from app.persistence import repository
+
+    view, _created = repository.enqueue("audit-route", "d" * 64)
+    repository.claim("worker-a")
+    fence = repository.get_job(view["id"])["fence"]
+    repository.complete(
+        view["id"],
+        "aud_" + "ab" * 16,
+        [{"summary": "Rate gap", "finding_state": "verified", "calculation": {"amount": "200.00", "currency": "GBP", "effect": "discrepancy"}}],
+        owner="worker-a",
+        fence=fence,
+    )
+    waiting, _created = repository.enqueue("audit-route-waiting", "e" * 64)
+    with TestClient(app) as client:
+        published = client.get(f"/api/jobs/{view['id']}/audit")
+        early = client.get(f"/api/jobs/{waiting['id']}/audit")
+        missing = client.get("/api/jobs/missing/audit")
+    assert published.status_code == 200
+    assert published.json()["findings"][0]["finding_state"] == "verified"
+    assert published.json()["findings"][0]["calculation"]["amount"] == "200.00"
+    assert early.status_code == 409
+    assert missing.status_code == 404
 
 
 def test_polling_stops_and_records_an_interrupted_job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -124,6 +124,18 @@ def test_money_round_trip_uses_decimal(jobs_db: str) -> None:
         assert not isinstance(row.amount, float)
 
 
+def test_worker_loop_stays_up_after_a_corrupt_upload(jobs_db: str, tmp_path: Path) -> None:
+    from app.persistence.worker import run_once_and_stay
+
+    view, _created = repository.enqueue(url=jobs_db)
+    for _attempt in range(3):
+        run_once_and_stay(lambda _job_id: tmp_path / "missing", url=jobs_db)
+    restored = repository.get_job(view["id"], url=jobs_db)
+    assert restored is not None
+    assert restored["state"] == "failed"
+    assert restored["error_category"] == "worker"
+
+
 def test_worker_failure_does_not_complete_the_job(jobs_db: str, tmp_path: Path) -> None:
     view, _created = repository.enqueue(url=jobs_db)
     from app.persistence.worker import run_once

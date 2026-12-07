@@ -12,9 +12,55 @@
       "parameters": {}
     },
     {
+      "id": "read-invoice",
+      "name": "Read invoice",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [460, 200],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "={{$env.MANTIS_INVOICE_PDF}}",
+        "options": {
+          "dataPropertyName": "invoice",
+          "fileName": "invoice.pdf",
+          "mimeType": "application/pdf"
+        }
+      }
+    },
+    {
+      "id": "read-policy",
+      "name": "Read policy",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [460, 420],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "={{$env.MANTIS_POLICY_PDF}}",
+        "options": {
+          "dataPropertyName": "policy",
+          "fileName": "policy.pdf",
+          "mimeType": "application/pdf"
+        }
+      }
+    },
+    {
+      "id": "combine",
+      "name": "Combine documents",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2,
+      "position": [680, 300],
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "mergeByPosition",
+        "options": {}
+      }
+    },
+    {
       "id": "submit",
       "name": "Submit synthetic invoice",
       "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 300],
       "parameters": {
         "method": "POST",
         "url": "={{$env.MANTIS_BASE_URL}}/api/jobs",
@@ -22,70 +68,148 @@
         "headerParameters": {
           "parameters": [
             {"name": "Authorization", "value": "=Bearer {{$env.MANTIS_API_TOKEN}}"},
-            {"name": "Idempotency-Key", "value": "={{$json.idempotency_key}}"}
+            {"name": "Host", "value": "localhost"},
+            {"name": "Idempotency-Key", "value": "={{$env.MANTIS_IDEMPOTENCY_KEY}}"}
           ]
         },
         "sendBody": true,
-        "contentType": "multipart-form-data"
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {"parameterType": "formBinaryData", "name": "files", "inputDataFieldName": "invoice"},
+            {"parameterType": "formBinaryData", "name": "files", "inputDataFieldName": "policy"}
+          ]
+        },
+        "options": {}
       }
     },
     {
       "id": "poll",
       "name": "Poll job status",
-      "type": "n8n-nodes-base.httpRequest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300],
       "parameters": {
-        "method": "GET",
-        "url": "={{$env.MANTIS_BASE_URL}}/api/jobs/{{$json.id}}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {"name": "Authorization", "value": "=Bearer {{$env.MANTIS_API_TOKEN}}"}
-          ]
-        }
+        "mode": "runOnceForAllItems",
+        "jsCode": "const job = $input.first().json;\nconst base = $env.MANTIS_BASE_URL;\nconst token = $env.MANTIS_API_TOKEN;\nconst maxPolls = 5;\nlet view = job;\nlet polls = 0;\nwhile (polls < maxPolls && view.state !== 'completed' && view.state !== 'failed') {\n  polls += 1;\n  if (polls > 1) {\n    await new Promise((resolve) => setTimeout(resolve, 2000));\n  }\n  view = await helpers.httpRequest({\n    method: 'GET',\n    url: base + '/api/jobs/' + job.id,\n    headers: { Authorization: 'Bearer ' + token, Host: 'localhost' },\n    json: true,\n  });\n}\nlet findings = [];\nif (view.state === 'completed' && view.audit_id) {\n  const audit = await helpers.httpRequest({\n    method: 'GET',\n    url: base + '/api/jobs/' + job.id + '/audit',\n    headers: { Authorization: 'Bearer ' + token, Host: 'localhost' },\n    json: true,\n  });\n  findings = audit.findings || [];\n}\nreturn [{ json: { job_id: job.id, state: view.state, polls, audit_id: view.audit_id || null, findings } }];"
       }
-    },
-    {
-      "id": "wait",
-      "name": "Bound the wait",
-      "type": "n8n-nodes-base.wait",
-      "parameters": {"amount": 2, "unit": "seconds"}
     },
     {
       "id": "classify",
       "name": "Classify the result",
       "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 300],
       "parameters": {
-        "jsCode": "const state = $json.state;\nconst polls = ($json.polls || 0) + 1;\nif (polls > 5 && state !== 'completed' && state !== 'failed') {\n  return [{json: {classification: 'interrupted', state, polls}}];\n}\nif (state === 'failed') {\n  return [{json: {classification: 'failed', state, polls}}];\n}\nconst findings = $json.findings || [];\nconst unverified = findings.filter(item => item.finding_state !== 'verified');\nif (state !== 'completed' || unverified.length || findings.length === 0) {\n  return [{json: {classification: 'human_review', state, polls, channel: 'local-record'}}];\n}\nreturn [{json: {classification: 'completed', state, polls}}];"
+        "mode": "runOnceForAllItems",
+        "jsCode": "const item = $input.first().json;\nconst findings = item.findings || [];\nlet classification = 'interrupted';\nif (item.state === 'failed') {\n  classification = 'failed';\n} else if (item.polls > 5 && item.state !== 'completed') {\n  classification = 'interrupted';\n} else if (item.state === 'completed') {\n  const unverified = findings.filter((row) => row.finding_state !== 'verified');\n  classification = (unverified.length || findings.length === 0) ? 'human_review' : 'completed';\n}\nreturn [{ json: { classification, state: item.state, polls: item.polls, job_id: item.job_id, audit_id: item.audit_id, channel: classification === 'completed' ? null : 'local-record' } }];"
+      }
+    },
+    {
+      "id": "route-done",
+      "name": "Route the result",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1560, 220],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {"value1": "={{$json.classification}}", "operation": "equal", "value2": "completed"}
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-failed",
+      "name": "Route a failure",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1560, 420],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {"value1": "={{$json.classification}}", "operation": "equal", "value2": "failed"}
+          ]
+        }
       }
     },
     {
       "id": "review",
       "name": "Human-review record",
       "type": "n8n-nodes-base.set",
-      "parameters": {"mode": "manual"}
+      "typeVersion": 1,
+      "position": [1780, 520],
+      "parameters": {
+        "values": {
+          "string": [
+            {"name": "record", "value": "human-review"},
+            {"name": "channel", "value": "local-record"},
+            {"name": "classification", "value": "={{$json.classification}}"},
+            {"name": "job_id", "value": "={{$json.job_id}}"}
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "failed",
+      "name": "Failed-job record",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [1780, 360],
+      "parameters": {
+        "values": {
+          "string": [
+            {"name": "record", "value": "failed"},
+            {"name": "channel", "value": "local-record"},
+            {"name": "job_id", "value": "={{$json.job_id}}"}
+          ]
+        },
+        "options": {}
+      }
     },
     {
       "id": "done",
       "name": "Completion record",
       "type": "n8n-nodes-base.set",
-      "parameters": {"mode": "manual"}
+      "typeVersion": 1,
+      "position": [1780, 180],
+      "parameters": {
+        "values": {
+          "string": [
+            {"name": "record", "value": "completion"},
+            {"name": "classification", "value": "={{$json.classification}}"},
+            {"name": "job_id", "value": "={{$json.job_id}}"},
+            {"name": "polls", "value": "={{$json.polls}}"}
+          ]
+        },
+        "options": {}
+      }
     }
   ],
   "connections": {
-    "Start": {"main": [[{"node": "Submit synthetic invoice", "type": "main", "index": 0}]]},
+    "Start": {"main": [[
+      {"node": "Read invoice", "type": "main", "index": 0},
+      {"node": "Read policy", "type": "main", "index": 0}
+    ]]},
+    "Read invoice": {"main": [[{"node": "Combine documents", "type": "main", "index": 0}]]},
+    "Read policy": {"main": [[{"node": "Combine documents", "type": "main", "index": 1}]]},
+    "Combine documents": {"main": [[{"node": "Submit synthetic invoice", "type": "main", "index": 0}]]},
     "Submit synthetic invoice": {"main": [[{"node": "Poll job status", "type": "main", "index": 0}]]},
     "Poll job status": {"main": [[{"node": "Classify the result", "type": "main", "index": 0}]]},
-    "Bound the wait": {"main": [[{"node": "Poll job status", "type": "main", "index": 0}]]},
-    "Classify the result": {
-      "main": [[
-        {"node": "Human-review record", "type": "main", "index": 0},
-        {"node": "Completion record", "type": "main", "index": 0}
-      ]]
-    }
+    "Classify the result": {"main": [[{"node": "Route the result", "type": "main", "index": 0}]]},
+    "Route the result": {"main": [
+      [{"node": "Completion record", "type": "main", "index": 0}],
+      [{"node": "Route a failure", "type": "main", "index": 0}]
+    ]},
+    "Route a failure": {"main": [
+      [{"node": "Failed-job record", "type": "main", "index": 0}],
+      [{"node": "Human-review record", "type": "main", "index": 0}]
+    ]}
   },
   "settings": {"executionOrder": "v1"},
   "meta": {
     "executed": false,
-    "note": "n8n 1.76.1 imported this file and the CLI started it. The HTTP node sends an empty form field and no PDF, so the API rejected the request. No email, payment, or cloud account was used."
+    "note": "Credentials stay in the n8n environment. The HTTP node attaches PDFs from MANTIS_INVOICE_PDF and MANTIS_POLICY_PDF. No email, payment, or cloud account is used."
   }
 }
