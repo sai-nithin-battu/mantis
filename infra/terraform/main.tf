@@ -1,9 +1,11 @@
 # Azure sketch for a later deployment. Nothing here has been applied.
 # enable_resources defaults to false, so a plan creates no resources until
 # that variable is set. Terraform was not installed in the environment that
-# wrote this file, so it has not been validated.
+# `terraform fmt -check`, `terraform init -backend=false`, and
+# `terraform validate` passed with Terraform 1.9.8 and azurerm 3.117.1.
+# No Azure credentials were used and terraform apply was not run.
 # This sketch is not a working deployment. The application has no Azure Blob
-# adapter and the PostgreSQL path has not been executed.
+# adapter. A local PostgreSQL test is not this Azure server.
 #
 # State can contain resource ids and secret references. Keep the state file
 # in locked remote storage before any real plan. Do not commit state.
@@ -57,15 +59,15 @@ resource "azurerm_role_assignment" "acr_pull" {
 }
 
 resource "azurerm_storage_account" "audit" {
-  count                    = var.enable_resources ? 1 : 0
-  name                     = substr(replace("${var.name_prefix}${var.environment}audit", "-", ""), 0, 24)
-  resource_group_name      = azurerm_resource_group.mantis[0].name
-  location                 = azurerm_resource_group.mantis[0].location
-  account_tier             = "Standard"
-  account_replication_type = "LRS"
-  min_tls_version          = "TLS1_2"
+  count                         = var.enable_resources ? 1 : 0
+  name                          = substr(replace("${var.name_prefix}${var.environment}audit", "-", ""), 0, 24)
+  resource_group_name           = azurerm_resource_group.mantis[0].name
+  location                      = azurerm_resource_group.mantis[0].location
+  account_tier                  = "Standard"
+  account_replication_type      = "LRS"
+  min_tls_version               = "TLS1_2"
   public_network_access_enabled = false
-  tags                     = var.tags
+  tags                          = var.tags
 }
 
 resource "azurerm_storage_container" "uploads" {
@@ -76,16 +78,16 @@ resource "azurerm_storage_container" "uploads" {
 }
 
 resource "azurerm_key_vault" "mantis" {
-  count                       = var.enable_resources ? 1 : 0
-  name                        = substr("${var.name_prefix}-${var.environment}-kv", 0, 24)
-  location                    = azurerm_resource_group.mantis[0].location
-  resource_group_name         = azurerm_resource_group.mantis[0].name
-  tenant_id                   = var.tenant_id
-  sku_name                    = "standard"
-  enable_rbac_authorization   = true
-  purge_protection_enabled    = true
-  soft_delete_retention_days  = 7
-  tags                        = var.tags
+  count                      = var.enable_resources ? 1 : 0
+  name                       = substr("${var.name_prefix}-${var.environment}-kv", 0, 24)
+  location                   = azurerm_resource_group.mantis[0].location
+  resource_group_name        = azurerm_resource_group.mantis[0].name
+  tenant_id                  = var.tenant_id
+  sku_name                   = "standard"
+  enable_rbac_authorization  = true
+  purge_protection_enabled   = true
+  soft_delete_retention_days = 7
+  tags                       = var.tags
 }
 
 resource "azurerm_log_analytics_workspace" "mantis" {

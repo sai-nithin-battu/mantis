@@ -1,6 +1,16 @@
 {
+  "id": "mantis-synthetic-audit",
+  "active": false,
   "name": "Mantis synthetic audit",
   "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "parameters": {}
+    },
     {
       "id": "submit",
       "name": "Submit synthetic invoice",
@@ -62,6 +72,7 @@
     }
   ],
   "connections": {
+    "Start": {"main": [[{"node": "Submit synthetic invoice", "type": "main", "index": 0}]]},
     "Submit synthetic invoice": {"main": [[{"node": "Poll job status", "type": "main", "index": 0}]]},
     "Poll job status": {"main": [[{"node": "Classify the result", "type": "main", "index": 0}]]},
     "Bound the wait": {"main": [[{"node": "Poll job status", "type": "main", "index": 0}]]},
@@ -75,6 +86,6 @@
   "settings": {"executionOrder": "v1"},
   "meta": {
     "executed": false,
-    "note": "Import only. Credentials come from the n8n environment. This file was not executed."
+    "note": "n8n 1.76.1 imported this file and the CLI started it. The HTTP node sends an empty form field and no PDF, so the API rejected the request. No email, payment, or cloud account was used."
   }
 }
