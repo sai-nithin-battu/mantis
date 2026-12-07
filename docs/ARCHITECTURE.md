@@ -1,29 +1,29 @@
 # Architecture
 
-The sections below the "As built" block are the original design notes. `main` and the tag `v1.0.0` stay on `d22cd4cc3071baac235c48611629ee747faa997a`. The running code is on `develop/v2.0`.
+The published engineering preview is [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1) on `main`. The v1.0.0 commit remains `d22cd4cc3071baac235c48611629ee747faa997a`. Sections below "As built" keep the design notes from the upgrade.
 
 ## As built
 
 Implemented and exercised locally with hosted inference off:
 
 - FastAPI desk and job API, PyMuPDF parsing, LangGraph workflow, closed-rule reviewer, Decimal verification, SQLite job store, local FastEmbed index, stdio MCP, JSON logs, and in-memory traces.
-- Exercised locally after the preview build: the container image, Compose, and PostgreSQL 16 for the job tables.
-- Still not a working deployment: Pinecone, pgvector, the Ollama provider, a complete n8n PDF submission, and Azure. Terraform validate passed. Apply was not run.
+- Locally tested beyond that suite: the container image, Compose, PostgreSQL 16 for the job tables, and an n8n 1.76.1 synthetic audit. The image was not published.
+- Still not a working deployment: Pinecone, pgvector, the Ollama provider, and Azure. Terraform validate passed. Apply was not run.
 
 ```mermaid
 flowchart TB
-  user["Desk or API client"] --> api["FastAPI on 127.0.0.1"]
+  user["Desk or API client"] --> api["FastAPI on loopback"]
   api --> sync["POST /api/audit"]
   api --> jobs["POST /api/jobs"]
   sync --> pipe["LangGraph pipeline"]
   jobs --> sqlite["SQLite job store"]
-  worker["python -m app.persistence.worker"] --> sqlite
+  worker["Local worker"] --> sqlite
   worker --> pipe
   pipe --> parse["PyMuPDF"]
-  pipe --> rules["Offline rules reviewer"]
+  pipe --> rules["Rules reviewer"]
   pipe --> money["Decimal verifier"]
   pipe --> deskdb["Desk SQLite record"]
-  pipe --> index["Per-audit FastEmbed index"]
+  pipe --> index["Per-audit index"]
   mcp["stdio MCP"] --> sqlite
 ```
 
@@ -140,7 +140,7 @@ flowchart TB
   aca -.-> pg
 ```
 
-The application has no Azure Blob adapter. The PostgreSQL path has not been executed. The sketch is not a working deployment. SQLite is one writer and is not a horizontally scalable database.
+The application has no Azure Blob adapter. The sketch is not a working deployment. Local PostgreSQL 16 was tested for the job store, and that test is not an Azure database. SQLite is one writer and is not a horizontally scalable database.
 
 ## Trade-offs
 
@@ -152,17 +152,15 @@ One SQLite file keeps the local worker and the API on the same jobs without anot
 
 ## Current request
 
-## Current request
-
 ```mermaid
-flowchart LR
+flowchart TB
   upload["POST /api/audit"] --> parse["PyMuPDF pages"]
   parse --> orchestration["LangGraph"]
   orchestration --> extract["extractor"]
   extract --> audit["auditor"]
-  audit --> index["One shared policy index"]
-  index --> verify["verifier sets verified"]
-  verify --> score["Risk score counts every finding"]
+  audit --> index["Shared policy index"]
+  index --> verify["Verifier sets verified"]
+  verify --> score["Score counts every finding"]
   score --> db["SQLite result JSON"]
 ```
 
@@ -171,25 +169,25 @@ The picture above is the v1 shape this upgrade started from. Retrieval is now sc
 ## Target request
 
 ```mermaid
-flowchart LR
+flowchart TB
   upload["POST /api/audit"] --> scope["New audit id and owner"]
   scope --> parse["PyMuPDF pages"]
   parse --> orchestration["LangGraph"]
   orchestration --> extract["extractor"]
   extract --> audit["auditor"]
-  audit --> private["Index private to this audit id"]
+  audit --> private["Private audit index"]
   private --> calc["Decimal money check"]
   calc --> verify["Citation and claim check"]
-  verify --> split["Confirmed score, review queue"]
-  split --> db["SQLite, old rows left as stored"]
-  split --> drop["Delete this audit's index"]
+  verify --> split["Score and review queue"]
+  split --> db["SQLite keeps old rows"]
+  split --> drop["Delete this audit index"]
 ```
 
 ## Three kinds of isolation
 
 | Kind | Question | v2.0 decision |
 | --- | --- | --- |
-| Audit isolation | Can audit B retrieve a clause indexed for audit A? | Required. This is the defect in the current index. |
+| Audit isolation | Can audit B retrieve a clause indexed for audit A? | Implemented for the memory index. Retrieval is scoped by audit id. |
 | User isolation | Can Alice read Bob's audits? | Not provided. A shared secret has one principal. |
 | Tenant isolation | Can organisation A read organisation B? | Out of scope. No tenant id, no per-tenant database. |
 
@@ -502,20 +500,20 @@ The default strategy is `dense`. `MANTIS_RETRIEVAL_STRATEGY` can select `lexical
 
 A monetary clause is kept in the model context even when the character budget is full. The response then sets `context_limited`. Rule checks still read the uploaded pages.
 
-`app/persistence/pgvector_store.py` describes a `vector` extension and a table. `connect` raises. No PostgreSQL server was started, and no pgvector query was run.
+`app/persistence/pgvector_store.py` describes a `vector` extension and a table. `connect` raises. PostgreSQL 16 was started for the job store. No pgvector query was run.
 
 Docling was not added. PyMuPDF already returns the page text these chunks use. Docling's gain would be layout models, and those models would be downloaded. That cost was not justified by a parse failure in the current PDFs.
 
 ## Job store
 
-`POST /api/audit` still parses, runs the graph, and writes the JSON row in `app/database.py`. `POST /api/jobs` only queues. `app/persistence/worker.py` leases one row and runs the same graph off the request. The normalised tables are created by Alembic revisions `0001_initial` and `0002_job_fence`. SQLite is the tested engine. PostgreSQL is the same models behind `MANTIS_DATABASE_URL` and has not been executed here.
+`POST /api/audit` still parses, runs the graph, and writes the JSON row in `app/database.py`. `POST /api/jobs` only queues. `app/persistence/worker.py` leases one row and runs the same graph off the request. The normalised tables are created by Alembic revisions `0001_initial` and `0002_job_fence`. SQLite is the default engine. PostgreSQL 16 uses the same models behind `MANTIS_DATABASE_URL` and was executed locally, including backup restore. GitHub Actions runs the job-store tests and deselects the backup restore.
 
 A repeated idempotency key is accepted only when the SHA-256 of the filenames and bytes matches. A different upload is HTTP 409. The worker can finish a job only while its fence and lease are current. `renew_lease` extends that lease. A second complete does not insert another calculation. Upload names must be a single PDF filename, and the same 8-file, 8 MB, 16 MB limits apply. The worker deletes the PDF directory when the job completes or fails for the last time. The SQLite rows stay. A failure category is the word `worker`, not the exception text.
 
 ```mermaid
-flowchart LR
+flowchart TB
   submit["POST /api/jobs"] --> queue["audit_job queued"]
   queue --> worker["worker thread"]
-  worker --> orchestration["existing pipeline"]
-  orchestration --> tables["stored audit, findings, evidence, calculation"]
+  worker --> orchestration["Existing pipeline"]
+  orchestration --> tables["Audit rows and calculation"]
 ```

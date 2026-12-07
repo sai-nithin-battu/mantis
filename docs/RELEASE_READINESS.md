@@ -1,6 +1,6 @@
 # Release readiness
 
-Recommended classification: **local engineering preview `2.0.0-preview.1`**.
+Recommended classification: **local engineering preview `2.0.0-preview.1`**. That preview is published on `main`: [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1).
 
 The container image, Compose, and a local PostgreSQL 16 instance were exercised on the remote Ubuntu builder. GitHub Actions run 47736442583 passed for the offline suite, the PostgreSQL job, and the image build. Embedding tests were not executed on that runner. The image was not published. Azure was not applied. Human review of the labels is postponed.
 

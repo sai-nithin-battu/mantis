@@ -2,6 +2,8 @@
 
 Date: 7 December 2026, Europe/London (GMT). Branch `develop/v2.0`. Application version `2.0.0-preview.1`. No release tag was created. Later container, Compose, PostgreSQL, n8n, and Terraform results are in `docs/DEPLOYMENT_VERIFICATION.md`. They do not make this a production release. Human review remains postponed.
 
+The preview was afterwards published on `main` as [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1). The findings below are the assessment as written on that date.
+
 ## Baseline
 
 `main` and annotated tag `v1.0.0` are commit `d22cd4cc3071baac235c48611629ee747faa997a`. `BENCHMARKS.md` is unchanged. Historical GitHub Actions run 46203682953 reported 25 passed in 4.77 seconds on Python 3.11.18. That run is not this suite.

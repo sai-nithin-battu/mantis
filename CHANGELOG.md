@@ -4,9 +4,9 @@ All notable changes to Mantis are recorded here. The format follows Keep a Chang
 
 Dates are in UTC.
 
-## Unreleased
+## 2.0.0-preview.1 - 2026-12-07
 
-Engineering preview `2.0.0-preview.1` on `develop/v2.0`. No push, merge, tag, or cloud apply.
+Published engineering preview on `main`: [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1). No cloud apply and no published image.
 
 - The application version is `2.0.0-preview.1`.
 - The image installs `requirements.lock`.

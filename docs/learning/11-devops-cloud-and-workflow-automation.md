@@ -1,10 +1,10 @@
 # DevOps, cloud, and workflow automation
 
-This note matches `develop/v2.0`. The image, Compose, a local PostgreSQL 16 server, n8n 1.76.1, and Terraform validate were executed on the remote Ubuntu builder. GitHub Actions and Azure were not. The Python tests were.
+This note matches the preview published on `main` as [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1). The image, Compose, a local PostgreSQL 16 server, n8n 1.76.1, and Terraform validate were executed on the remote Ubuntu builder. GitHub Actions has run on `main`. Azure was not applied.
 
 ## Images and containers
 
-An image is a filesystem plus a start command. A container is a running copy of that image. `Dockerfile` starts from `python:3.11-slim`, installs `requirements.txt`, and copies the application. The entrypoint starts as root only to prepare `/data`, then continues as user `mantis` (uid 10001). `HF_HUB_OFFLINE=1` stops a startup download of embedding weights. Those weights have to be mounted at `/models`. A read-only mount is copied to a writable cache inside the container.
+An image is a filesystem plus a start command. A container is a running copy of that image. `Dockerfile` starts from `python:3.11-slim`, installs `requirements.lock`, and copies the application. The entrypoint starts as root only to prepare `/data`, then continues as user `mantis` (uid 10001). `HF_HUB_OFFLINE=1` stops a startup download of embedding weights. Those weights have to be mounted at `/models`. A read-only mount is copied to a writable cache inside the container.
 
 `.dockerignore` leaves out `.env`, git metadata, virtual environments, SQLite files, tests, and checkpoint names so they are not copied into the build context.
 
@@ -12,8 +12,8 @@ The image was built locally as `mantis:preview`, 267,744,074 bytes. It was not p
 
 ```mermaid
 flowchart LR
-  dockerfile["Dockerfile"] --> image["mantis:preview, built locally"]
-  weights["Existing /models cache"] --> container["Container"]
+  dockerfile["Dockerfile"] --> image["mantis:preview"]
+  weights["/models cache"] --> container["Container"]
   image --> container
   volume["/data volume"] --> container
 ```
@@ -24,7 +24,7 @@ flowchart LR
 
 A named volume `mantis-data` is the SQLite and upload directory. A volume survives `docker compose down` unless the operator removes it. SQLite still allows one writer. The worker profile must stay at one replica, and it should not run beside a second API process on the same file.
 
-Compose was not started.
+Compose was started locally with the API and one worker, and again with n8n on the same network. The published port stayed on loopback.
 
 ## Environment variables and secrets
 
@@ -36,15 +36,13 @@ Rotation is a new value and a restart. The shared token is one lock for the depl
 
 Continuous integration builds and tests each change. Continuous delivery keeps a tested artefact ready to release, and a person still approves the release. Continuous deployment releases every green build without that approval.
 
-`.github/workflows/ci.yml` is an integration workflow: install, `pip check`, compile, dataset checksums, `app.release_check`, pytest, and the gates on Python 3.11. A second job builds an image and does not push it. Permissions are `contents: read`. The file was not run on GitHub. A local pytest run is local verification, not a green Actions check.
-
-The workflow sets `HF_HUB_OFFLINE=1`. A GitHub runner without the FastEmbed cache will fail the dense tests instead of downloading the model.
+`.github/workflows/ci.yml` runs on pull requests and on pushes to `main` and `develop/v2.0`. It installs dependencies, runs `pip check`, compiles, checks dataset checksums, runs `app.release_check`, and runs offline pytest. When the FastEmbed cache is absent, embedding pytest is not executed: the step records `INTEGRATION PREREQUISITE UNAVAILABLE` and does not download weights. Gates run on Python 3.11. A separate job builds an image and does not push it. Permissions are `contents: read`. On `main`, run 47737939299 succeeded. A green Actions run is not a hosted-model score.
 
 ## Infrastructure as code and Terraform
 
 Infrastructure as code is the description of servers and networks in files, reviewed like application code. Terraform is the tool this repository keeps. A second tool was not added.
 
-`infra/terraform` describes Azure resources behind `enable_resources`, which defaults to false. The `terraform` binary is absent, so fmt and validate did not run, and providers were not downloaded. `apply` was not run.
+`infra/terraform` describes Azure resources behind `enable_resources`, which defaults to false. On the release machine, Terraform 1.9.8 and azurerm 3.117.1 passed `fmt -check`, `init -backend=false`, and `validate`. `apply` was not run. No Azure resources were created.
 
 State can store ids and the sensitive database password. It must not be committed.
 
@@ -57,7 +55,7 @@ State can store ids and the sensitive database password. It must not be committe
 | Managed identity | Pull the image without a registry password | No |
 | Key Vault | Store the API token | No |
 | Storage account | Private container for uploads | No |
-| PostgreSQL flexible server | Optional, and the app has not been executed against it | No |
+| PostgreSQL flexible server | Optional Azure database. It was not created. Local PostgreSQL 16 was tested separately | No |
 | Log Analytics | Optional logs | No |
 
 Rollback of the application is a previous image tag. Rollback of a schema is a separate Alembic downgrade and can drop data. Read `docs/AZURE_DEPLOYMENT.md` before treating any of this as a bill of materials that exists.
@@ -68,7 +66,7 @@ The image `HEALTHCHECK` and the Compose healthcheck both request `GET /health`. 
 
 ## Backup and recovery
 
-`test_sqlite_backup_restores_the_amount` copies a temporary database and reads £50.00 back from the copy. Stop writers before copying a live file. PostgreSQL backup is documented and was not performed.
+`test_sqlite_backup_restores_the_amount` copies a temporary database and reads £50.00 back from the copy. Stop writers before copying a live file. PostgreSQL `pg_dump` and `pg_restore` were exercised locally for £50.00. GitHub Actions deselects that backup test.
 
 Interrupted jobs return to the queue after the lease expires. The fence stops an old worker from writing over the new attempt.
 

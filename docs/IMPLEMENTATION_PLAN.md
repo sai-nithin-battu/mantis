@@ -1,8 +1,8 @@
 # Implementation plan
 
-Order of work after this design is approved. No application file has been edited. Do not start a step until the previous step’s tests pass offline.
+This is the order of work written before implementation. The published preview is [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1) on `main`. The steps below are the plan as written. No application file had been edited when this plan was first committed. Do not treat the steps as unfinished solely because this page still lists them.
 
-The branch is `develop/v2.0`. `main` and `v1.0.0` stay on `d22cd4cc3071baac235c48611629ee747faa997a`. Each step is a conventional commit. Nothing is pushed unless that push is approved on its own.
+When this plan was written, the branch was `develop/v2.0`, and `main` and `v1.0.0` stayed on `d22cd4cc3071baac235c48611629ee747faa997a`. Each step is a conventional commit. Nothing was to be pushed unless that push was approved on its own.
 
 ## Step 1 — Audit-scoped retrieval
 
