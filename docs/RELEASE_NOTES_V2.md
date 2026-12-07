@@ -1,6 +1,6 @@
 # Mantis v2 local engineering preview
 
-These notes describe `develop/v2.0`. They are not a published GitHub release. Version string in the application remains `0.3.0`. No tag was created.
+These notes describe `develop/v2.0`. They are not a published GitHub release. The application version is `2.0.0-preview.1`. No tag was created. Human review is postponed, so evaluation figures stay provisional.
 
 ## What changed since v1.0.0
 
@@ -15,7 +15,7 @@ v1.0.0 remains commit `d22cd4cc3071baac235c48611629ee747faa997a`.
 - A model gateway that defaults to the offline rules reviewer.
 - JSON logs and in-memory traces.
 - An unsigned 48-case dataset, a development score, and software gates. The held-out split was not run.
-- Container and Azure files that were not executed.
+- A published image, a GitHub Actions run of this workflow, and an applied Azure deployment. The image and Terraform validate ran locally.
 
 ## How to run the preview
 
@@ -23,7 +23,7 @@ Install from `requirements-dev.txt`. Prepare the FastEmbed cache described in `d
 
 ## What this preview does not include
 
-A hosted-model quality score, a human-signed dataset, a built image, a GitHub Actions run of the new workflow, or a cloud deployment.
+A hosted-model quality score, a human-signed dataset, a published image, a GitHub Actions run of this workflow, or a cloud deployment. The image and PostgreSQL 16 were exercised locally. pgvector and Azure were not.
 
 ## Measured on this machine
 

@@ -1,5 +1,7 @@
 # Operations runbook
 
+The application version in this preview is `2.0.0-preview.1`. Older example lines below may still show `0.3.0`.
+
 Mantis writes one JSON object per line to stderr. It does not open a log file. Keep the collector's retention short, for example 14 days, and cap the volume. A line never includes the bearer token, API keys, the PDF, the prompt, the model reply, or a source quotation.
 
 Two ids tie a line to one audit:
@@ -166,7 +168,7 @@ These notes are the response procedure. They are not a paging system. No alert i
 - Containment: stop the second writer. Do not switch the URL to a hosted database to get past the error.
 - Recovery: retry the job after the file is writable. A completed job is not written twice.
 - Verification: `GET /api/jobs/{id}` shows one state, and a second complete raises a fence error.
-- Prevention: one API process. PostgreSQL was not executed.
+- Prevention: one API process for SQLite. A local PostgreSQL 16 test passed for the job store. That test is not a multi-writer production layout.
 
 ### Job backlog
 

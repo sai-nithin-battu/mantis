@@ -1,18 +1,18 @@
 # DevOps, cloud, and workflow automation
 
-This note matches the files on `develop/v2.0`. Docker, Compose, GitHub Actions, Terraform, Azure, and n8n were not executed here. The Python tests were.
+This note matches `develop/v2.0`. The image, Compose, a local PostgreSQL 16 server, n8n 1.76.1, and Terraform validate were executed on the remote Ubuntu builder. GitHub Actions and Azure were not. The Python tests were.
 
 ## Images and containers
 
-An image is a filesystem plus a start command. A container is a running copy of that image. `Dockerfile` starts from `python:3.11-slim`, installs `requirements.txt`, copies the application, and switches to user `mantis` (uid 10001). `HF_HUB_OFFLINE=1` stops a startup download of embedding weights. Those weights have to be mounted at `/models`.
+An image is a filesystem plus a start command. A container is a running copy of that image. `Dockerfile` starts from `python:3.11-slim`, installs `requirements.txt`, and copies the application. The entrypoint starts as root only to prepare `/data`, then continues as user `mantis` (uid 10001). `HF_HUB_OFFLINE=1` stops a startup download of embedding weights. Those weights have to be mounted at `/models`. A read-only mount is copied to a writable cache inside the container.
 
 `.dockerignore` leaves out `.env`, git metadata, virtual environments, SQLite files, tests, and checkpoint names so they are not copied into the build context.
 
-The image was not built. `docker` is not installed on the machine that wrote the file.
+The image was built locally as `mantis:preview`, 267,744,074 bytes. It was not published.
 
 ```mermaid
 flowchart LR
-  dockerfile["Dockerfile"] --> image["Image, not built here"]
+  dockerfile["Dockerfile"] --> image["mantis:preview, built locally"]
   weights["Existing /models cache"] --> container["Container"]
   image --> container
   volume["/data volume"] --> container

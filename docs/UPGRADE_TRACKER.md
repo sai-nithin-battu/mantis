@@ -77,7 +77,7 @@ These already exist on the tagged commit. The next step is assessment, not a fre
 | v2 custom scorer | Implemented | Commit `a9c315f`. Count-based F1, two false-acceptance denominators, and maximum-cardinality matching. Held-out was not run. The commit does not sign the labels. |
 | Development evaluation | Provisional | Commits `8e04e90` and `193c481`, plus the report under `docs/evaluations/`. Rules reviewer, not LLM accuracy. Labels remain `pending_human_review`. Live mode stays disabled. |
 | Reliability remediation | Implemented | Conflicting rates stay in review, invoices stay separate, retrieval observations omit clause text, and closed-rule denominators include misses. `dev-21` is recorded for adjudication and was not relabelled. |
-| Job store | Implemented on SQLite | `POST /api/jobs`, Alembic `0001_initial` and `0002_job_fence`, lease, fence, and content hash. PostgreSQL models are present and were not executed against a server. |
+| Job store | Implemented on SQLite, and tested on local PostgreSQL 16 | `POST /api/jobs`, Alembic `0001_initial` and `0002_job_fence`, lease, fence, and content hash. The local server is not Azure Database for PostgreSQL. |
 | Retrieval strategies | Implemented locally | Dense is the default after `docs/evaluations/retrieval-dev-0.md`. Lexical and hybrid are selectable. The overlap rerank was measured and not selected. pgvector is described and untested. Docling was not added. |
 | Audit workflow | Implemented | Conditional routes, a hard context ceiling, lease renewal, and review records. The graph is a workflow with one model call, not a set of autonomous agents. |
 | MCP | Tested locally | Stdio server in `app/mcp_server.py` for one authorised audit. Fixture mode and repository mode are separate. No network listener. |
@@ -85,6 +85,6 @@ These already exist on the tagged commit. The next step is assessment, not a fre
 | Traces and process metrics | Tested in memory | `app/telemetry.py` uses an in-memory exporter. No OTLP. Counters and duration samples are in `app/observe.py`. Samples under 20 are labelled too small. |
 | Prompt versions | Implemented | `app/prompts.py` records id, version, and checksum. Document text is not stored. |
 | Deferred experiments | Planned | PostgreSQL, pgvector execution, Docker build, a local Langfuse server, and Azure files. Isolated, £0. See the decisions file. |
-| Deployment files | Configuration only | Dockerfile, Compose, GitHub Actions, and Azure Terraform. Docker, Actions, and Terraform were not executed. See `docs/DEPLOYMENT_VERIFICATION.md`. |
+| Deployment files | Image, Compose, and Terraform validate executed locally | GitHub Actions has not run this workflow. Azure was not applied. See `docs/DEPLOYMENT_VERIFICATION.md`. |
 | n8n definition | Configuration only | `automation/n8n/mantis-audit.json`. The same steps were tested in Python. n8n was not started. |
 | Docling, reranker, LiteLLM, Ollama inference, Presidio, hosted Langfuse, Redis | Not adopted | LiteLLM did not simplify the four-provider switch. Ollama is not installed. Langfuse was not started. |

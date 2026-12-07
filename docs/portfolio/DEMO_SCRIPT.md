@@ -26,6 +26,8 @@ Add the engineering points:
 - The job row is written before the pipeline. The worker must hold the current fence to complete it.
 - Retrieval is a per-audit FastEmbed index. The development comparison is in `docs/evaluations/retrieval-dev-0.md`. Five queries with no relevant clause still return a neighbour.
 - Scores on `v2-eval-0` development data are provisional. `dev-21` is an unsigned disagreement between £400 and £650. The held-out split was not run.
-- The Azure files are a sketch. There is no blob adapter, and the container image was not built in this environment.
+- The Azure files are a validated sketch. There is no blob adapter. The container image was built locally and was not published.
 
 If the embedding cache is missing, stop and show `python -m app.model_cache` exiting 2. Do not download weights and do not call that a successful retrieval demo.
+
+The container demonstration, when Docker is available, is the same synthetic invoice on `127.0.0.1:8000` with the worker profile. Say that the image was built locally and was not published. Do not describe the offline rules reviewer as a live model.

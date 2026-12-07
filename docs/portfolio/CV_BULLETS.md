@@ -15,7 +15,7 @@ Supported by this repository. This is a student project, not commercial employme
 - Separated reported model text from confirmed money. Unit-rate and spending-limit discrepancies use Decimal half-up. VAT and zero differences do not become confirmed losses.
 - Bound model calls with a gateway that defaults to an offline rules reviewer. Live Groq stays behind `MANTIS_LIVE_INFERENCE` and an allowlist. That path was not enabled for the measured scores.
 - Recorded JSON logs and in-memory OpenTelemetry spans. No collector was deployed.
-- Wrote a Dockerfile, Compose file, and a disabled Azure Terraform sketch. The image was not built and Terraform was not applied. The application has no Azure Blob client.
+- Built a non-root container and ran Compose with a shared volume. A synthetic audit confirmed £200.00. Validated the Azure Terraform sketch without applying it. PostgreSQL 16 passed job-store tests locally. pgvector and Azure Blob are not connected.
 
 ## Short portfolio description
 

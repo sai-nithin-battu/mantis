@@ -24,7 +24,7 @@ Local: `/health`, `/api/audit`, `/api/jobs`, dependency-free route functions, an
 
 ## SQLAlchemy
 
-Local: job, audit, document, finding, evidence, calculation, event, and review tables. Money is `Numeric`. PostgreSQL dialects exist and were not executed. The skip in the suite is that missing server.
+Local: job, audit, document, finding, evidence, calculation, event, and review tables. Money is `Numeric`. PostgreSQL 16 passed those job-store checks on loopback, including `pg_dump`. The default suite still skips them when `MANTIS_POSTGRES_TEST_URL` is unset. pgvector was not connected.
 
 ## Database transactions
 
@@ -64,7 +64,7 @@ Local: in-memory exporter, cap 200 spans, attributes limited to ids, stage, prov
 
 ## Docker
 
-Configuration: non-root user, `HF_HUB_OFFLINE=1`, health check, shared `/data` volume, API published on `127.0.0.1:8000`. The image was not built. Do not claim a registry publish.
+Local: image built, uid 10001, Python 3.11.18, 267,744,074 bytes, health check passed, loopback publish. I can show the Compose job. I cannot show a registry publish.
 
 ## CI/CD
 
@@ -72,7 +72,7 @@ Configuration: unit tests and embedding tests are separate. A missing cache fail
 
 ## Terraform
 
-Configuration only. Azure resources are behind `enable_resources = false`. Terraform was not installed and was not applied. State must not be committed.
+Local: `terraform validate` passed with Terraform 1.9.8 and azurerm 3.117.1. No credentials and no apply. State must not be committed. Validation is not a deployment.
 
 ## Azure architecture
 

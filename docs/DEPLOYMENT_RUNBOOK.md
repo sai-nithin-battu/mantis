@@ -1,6 +1,6 @@
 # Deployment and maintenance
 
-Commands below are for a local machine. Docker, Compose, GitHub Actions, Terraform, and Azure were not executed for this milestone.
+Commands below are for a local machine. The image, Compose, local PostgreSQL 16, and Terraform validate were executed on the remote builder. GitHub Actions and Azure were not.
 
 ## Local startup
 
@@ -33,7 +33,7 @@ The exercise in `tests/test_release_safety.py::test_sqlite_backup_restores_the_a
 
 For a real file, stop the writer, copy `jobs.sqlite` and `desk.sqlite` with `sqlite3 source ".backup backup.sqlite"`, and check a known audit id after restoring the copy to a new path. Do not point the running process at the backup until the copy has been read successfully.
 
-PostgreSQL was not started. A later restore would use `pg_dump` and `pg_restore` against a server this repository has not executed. Do not treat the SQLite copy as proof of that path.
+A local PostgreSQL 16 container was dumped with `pg_dump -Fc` and restored with `pg_restore`. The restored amount was £50.00. That exercise used an isolated database. Do not treat the SQLite copy as proof of the PostgreSQL path, and do not treat the local server as Azure.
 
 ## Interrupted jobs
 

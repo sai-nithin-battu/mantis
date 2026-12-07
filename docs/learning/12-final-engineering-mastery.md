@@ -216,7 +216,7 @@ Lifecycle to practise: design, build, evaluate, secure, deploy, maintain.
 
 **Change Mantis yourself.** Add one static assertion to `release_check` for a string that is already in the Dockerfile, with a failing test first.
 
-**Interview.** "The container files are reviewable. The image was not built in the release environment."
+**Interview.** "The image was built locally and was not published. GitHub Actions has not run this workflow."
 
 **Evidence.** You can separate local demonstration, container readiness, and cloud readiness without using a percentage.
 
@@ -244,7 +244,7 @@ Fill the last three columns yourself. Y, N, or a short note. Leave them blank un
 | OpenTelemetry in memory | Yes |  |  |  |
 | Evaluation and gates | Yes, development only |  |  |  |
 | Docker and Compose | Files only |  |  |  |
-| GitHub Actions | File only, not executed |  |  |  |
+| GitHub Actions | File prepared, not executed on GitHub |  |  |  |
 | Terraform and Azure | Sketch only |  |  |  |
 | PostgreSQL | Models only |  |  |  |
 | Pinecone and pgvector | Code only, untested |  |  |  |

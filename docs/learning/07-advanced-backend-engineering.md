@@ -31,7 +31,7 @@ flowchart LR
 
 `app/database.py` is the desk file, opened with the stdlib `sqlite3` module. Tests and local audits use it. Nothing in the job package migrates those rows.
 
-`app/persistence/models.py` is SQLAlchemy. `Numeric(18, 2)` stores money. There is no `Float` column. `MANTIS_DATABASE_URL` selects the engine. Unset, the job file is SQLite. A `postgresql://` URL would use the same models. No PostgreSQL server was available in this run, so that URL was not executed. The skip is `tests/test_persistence.py::test_postgresql_is_not_claimed_without_a_server`.
+`app/persistence/models.py` is SQLAlchemy. `Numeric(18, 2)` stores money. There is no `Float` column. `MANTIS_DATABASE_URL` selects the engine. Unset, the job file is SQLite. A `postgresql+psycopg://` URL uses the same models. PostgreSQL 16 was started in Docker and the job-store tests passed. The default suite still skips those tests when `MANTIS_POSTGRES_TEST_URL` is unset.
 
 SQLite needs `PRAGMA foreign_keys=ON` on every connection. `app/persistence/session.py` sets it. PostgreSQL enforces foreign keys without that pragma.
 

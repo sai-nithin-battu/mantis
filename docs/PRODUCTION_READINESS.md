@@ -50,7 +50,7 @@ The historical scale table uses a 15 ms stand-in delay, not Groq. Its peak RAM i
 
 The design is a three-step graph. `build_audit_graph` in `app/graph.py` compiles `extractor` → `auditor` → `verifier` → end. There is no checkpointer. `AuditState` lives for one request. `save_audit` in `app/database.py` stores the finished `AuditResponse` in SQLite. If the process dies mid-request, that audit is gone. That is acceptable for a short request. It is not a durable workflow.
 
-Contracts are Pydantic v2 models in `app/schemas.py`: `Citation`, `Discrepancy`, `AuditResponse`. Extra fields are forbidden. A discrepancy must have at least one citation. Categories and severities are closed lists. The API version string on the FastAPI app is `0.3.0`. `app/__init__.py` says `0.1.0`. The Git tag is `v1.0.0`. Those three numbers do not describe the same thing.
+Contracts are Pydantic v2 models in `app/schemas.py`: `Citation`, `Discrepancy`, `AuditResponse`. Extra fields are forbidden. A discrepancy must have at least one citation. Categories and severities are closed lists. The application version is `2.0.0-preview.1`. The Git tag `v1.0.0` is the historical release and is not this preview.
 
 | Capability | Label | Where | Tests | Gap |
 | --- | --- | --- | --- | --- |
@@ -250,5 +250,5 @@ Use one process. Do not add a Compose file that starts Postgres, Redis, and a tr
 
 - P0 items are not implemented. They need approval before any code change.
 - Live Groq and Pinecone numbers are historical only.
-- The Docker image was not built in this session.
+- The Docker image was built locally and was not published. GitHub Actions has not run this workflow.
 - AWS and Azure resources must not be created under the £0 policy.

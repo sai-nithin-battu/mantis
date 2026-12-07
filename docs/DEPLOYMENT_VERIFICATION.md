@@ -7,15 +7,15 @@ Status words mean only what was done in this workspace. A file on disk is not a 
 | Python application | Locally tested | `python -m pytest` and `python -m evaluations.gates` on 3.12.3 |
 | FastAPI | Locally tested | API tests, including `/health` and `/api/jobs` |
 | SQLite | Locally tested | Job tests and the backup test on a temporary file |
-| PostgreSQL | Not implemented as a tested path | Models exist. The server was not started. The optional test stays skipped |
-| pgvector | Not implemented as a tested path | `connect` raises `PgVectorUntested` |
-| Docker | Configuration only | `Dockerfile` and `.dockerignore`. `docker` is not installed. The image was not built |
-| Docker Compose | Configuration only | `docker-compose.yml`. `docker compose config` was not run |
-| GitHub Actions | Configuration only | `.github/workflows/ci.yml`. This environment did not start a GitHub run |
-| Terraform | Configuration only, unvalidated | `infra/terraform`. The `terraform` binary is not installed. Providers were not downloaded. `apply` was not run |
-| Azure | Not implemented | Design in `docs/AZURE_DEPLOYMENT.md`. No subscription was used |
+| PostgreSQL | Locally tested | Docker `postgres:16-alpine` on `127.0.0.1:5432`. Alembic, claims, fencing, `Numeric` £200.00, and `pg_dump` / `pg_restore` passed. This is not Azure Database for PostgreSQL |
+| pgvector | Not a working adapter | `describe()["tested"]` is false. `connect` raises `PgVectorUntested`. No extension was installed |
+| Docker | Image built locally | `mantis:preview`, 267,744,074 bytes, Python 3.11.18, uid 10001. Not published |
+| Docker Compose | Locally tested | API healthy on `127.0.0.1:8000`. One worker. Shared volume. Synthetic £200.00 job. Restart kept the row. Inter-container TCP from a second network timed out on this dockerd |
+| GitHub Actions | Prepared, not executed | `.github/workflows/ci.yml`. No GitHub run was started |
+| Terraform | Validated, not applied | Terraform 1.9.8, azurerm 3.117.1, `fmt -check`, `init -backend=false`, `validate`. No credentials |
+| Azure | Not deployed | No blob adapter. No subscription. Validation is not a deployment |
 | MCP | Locally tested | Fixture and repository stdio tests. No network listener |
-| n8n | Configuration only | `automation/n8n/mantis-audit.json` parses. The same steps ran in `tests/test_workflow.py` through FastAPI. The n8n process was not started |
+| n8n | Started, audit not completed | Image `n8nio/n8n:1.76.1` on loopback. Import succeeded. The CLI run was rejected because the HTTP node sends an empty form and no PDF. No cloud account |
 | OpenTelemetry | Locally tested | In-memory exporter, bounded to 200 spans by default. No collector |
 | Langfuse | Not implemented | No server and no account |
 | Groq | Mock-tested | Gateway tests use a mock. `MANTIS_LIVE_INFERENCE` stayed unset. No hosted call |

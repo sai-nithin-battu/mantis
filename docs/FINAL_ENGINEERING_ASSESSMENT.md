@@ -1,6 +1,6 @@
 # Final engineering assessment
 
-Date: 7 December 2026, Europe/London (GMT). Branch `develop/v2.0`. The fixes under test are commit `edcdc3b9887cc211341c8650e8c2f46af56f4abc`. Application version string `0.3.0`. No release tag was created. The development report was generated at that commit while documentation files were still uncommitted.
+Date: 7 December 2026, Europe/London (GMT). Branch `develop/v2.0`. Application version `2.0.0-preview.1`. No release tag was created. Later container, Compose, PostgreSQL, n8n, and Terraform results are in `docs/DEPLOYMENT_VERIFICATION.md`. They do not make this a production release. Human review remains postponed.
 
 ## Baseline
 
@@ -108,7 +108,7 @@ Local demonstration: ready, for the synthetic offline path.
 
 Local engineering prototype: ready, for the tested SQLite and rules-reviewer path.
 
-Container deployment: not verified. The files exist and the image was not built.
+Container deployment: the image was built locally and Compose completed a synthetic job. It was not published. See `docs/DEPLOYMENT_VERIFICATION.md`.
 
 Cloud deployment: not ready. Required adapters and a tested database are missing.
 

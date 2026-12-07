@@ -54,7 +54,8 @@ Local offline rules reviewer, Python 3.12.3, 7 December 2026:
 - Genuine evidence acceptance 10/10. False rejection 0/10. Abstention on unsupported findings 7/7.
 - Financial match to labels 5/10, coverage 7/10, mean absolute error £50.00 on 7 pairs. `dev-21` is an unsigned £400 versus £650 disagreement.
 - Dense retrieval: precision@1 1.000, recall@5 1.000, MRR@5 1.000 on 19 scored queries. 5/5 no-relevant queries returned a neighbour. Leaks 0.
-- Suite: 204 passed, 1 skipped, gates exit 0. The skip is PostgreSQL unless `MANTIS_POSTGRES_TEST_URL` is set.
+- Suite on 7 December 2026: 204 passed, 3 skipped when no PostgreSQL URL is set, gates exit 0. With a local PostgreSQL 16 URL, the job-store integration tests passed, including `pg_dump`.
+- Container image `mantis:preview` is 267,744,074 bytes. Compose completed a synthetic £200.00 job. Terraform validate passed. Nothing was published or applied.
 
 ## Remaining limitations
 

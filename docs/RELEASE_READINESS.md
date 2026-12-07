@@ -1,6 +1,8 @@
 # Release readiness
 
-Recommended classification: **local engineering preview**.
+Recommended classification: **local engineering preview `2.0.0-preview.1`**.
+
+The container image, Compose, and a local PostgreSQL 16 instance were exercised on the remote Ubuntu builder. GitHub Actions, image publishing, and Azure were not. Human review of the labels is postponed.
 
 No readiness percentage is assigned.
 
@@ -15,10 +17,12 @@ No readiness percentage is assigned.
 | Was live Groq or Pinecone called? | Keys unset, switch unset | No |
 | Is installation bit-for-bit reproducible? | Direct requirements only. `pip check` passed. No lock file | Partially |
 | Will a fresh CI runner verify dense retrieval? | Only if a cache is prepared. Otherwise the job exits 2 and must be reported as not run | Not executed on GitHub |
-| Was the image built? | Docker was not available | No |
-| Does Compose share jobs and uploads between API and worker? | Both mount `mantis-data:/data` and the image points SQLite and `MANTIS_JOB_DIR` at `/data`. Compose was not started | Designed, not executed |
+| Was the image built? | `mantis:preview`, 267,744,074 bytes, uid 10001, Python 3.11.18. Not published | Built locally |
+| Does Compose share jobs and uploads between API and worker? | Shared volume. Synthetic job completed at £200.00. Row survived a restart | Yes, on this machine |
 | Is SQLite a cloud database? | One writer | No |
-| Is the Azure sketch deployable? | No blob adapter, PostgreSQL untested, Terraform not validated or applied | No |
+| Was local PostgreSQL tested? | `postgres:16-alpine` on loopback. Job-store tests and `pg_dump` passed | Yes |
+| Is pgvector tested? | `connect` raises | No |
+| Is the Azure sketch deployable? | Validated with Terraform 1.9.8. No blob adapter. No apply | No |
 | Does a database backup restore the application? | It restores job, audit, money, evidence, and review rows. PDFs and checkpoints are separate files | Partial |
 | Were secrets found in git? | Fixtures and examples only. No history rewrite | No secret found |
 
@@ -30,11 +34,12 @@ No readiness percentage is assigned.
 
 ## Outstanding infrastructure tests
 
-- GitHub Actions on Python 3.11 and 3.12.
-- `docker build` and a Compose run with a mounted model cache.
-- `terraform fmt` and `terraform validate`. No apply.
-- A PostgreSQL run of the existing models, only if a local server is already available.
+- GitHub Actions on Python 3.11 and 3.12. The workflow is prepared. It has not run on GitHub.
 - An object-storage adapter, which does not exist yet.
+- pgvector. The interface raises and no extension was installed.
+- A complete n8n PDF submission. The container starts. The HTTP node does not attach a file.
+
+Completed on this machine, and not a production claim: `docker build`, Compose, local PostgreSQL 16, and Terraform validate without apply.
 
 ## Cost
 
@@ -44,8 +49,8 @@ Additional expenditure for this preparation: £0. No paid API, no cloud resource
 
 1. Unsigned labels and an unexecuted held-out split.
 2. No live-model measurement on the v2 set.
-3. Container and CI configurations are unexecuted.
-4. Cloud persistence is a sketch without the application adapters.
+3. GitHub Actions has not executed this workflow, and the image was not published.
+4. Cloud persistence is a validated sketch without the application adapters.
 5. Shared-secret access and a single SQLite writer.
 
 ## Proposed merge and release procedure
@@ -57,4 +62,4 @@ Do not run this procedure as part of the assessment.
 3. Confirm `git diff --exit-code d22cd4cc3071baac235c48611629ee747faa997a -- BENCHMARKS.md` is empty.
 4. Open a pull request from `develop/v2.0` to `main`. Do not squash away the milestone commits unless the reviewer asks.
 5. After merge, tag only when a human wants a release. Suggested name, if one is chosen later: a pre-release such as `v2.0.0-preview.1`. Do not tag a final `v2.0.0` while the blockers above remain.
-6. Do not push the tag, publish an image, or apply Terraform until those systems have actually been executed.
+6. The local image, Compose, PostgreSQL, and Terraform validate have now been executed. Publishing the image, pushing the tag, and `terraform apply` still wait for a separate approval. GitHub Actions must actually run before anyone says the workflow passed.

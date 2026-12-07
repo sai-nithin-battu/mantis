@@ -6,12 +6,25 @@ Dates are in UTC.
 
 ## Unreleased
 
+Engineering preview `2.0.0-preview.1` on `develop/v2.0`. No push, merge, tag, or cloud apply.
+
+- The application version is `2.0.0-preview.1`.
+- The container starts as root only to prepare `/data`, then continues as user `mantis`. A read-only embedding cache is copied inside the container and is not downloaded.
+- Compose disables the HTTP health check on the worker, because the worker does not listen on port 8000.
+- PostgreSQL 16 was tested locally for migrations, claims, fencing, Decimal amounts, and `pg_dump`. pgvector still raises.
+- n8n 1.76.1 imported the workflow. Execution reached the API and was rejected because the node sends no PDF.
+- Terraform 1.9.8 validated the Azure sketch. Nothing was applied.
+- `requirements.lock` records the image resolution. `pip-audit` reported no known vulnerabilities for that file.
+- Dataset checksums in CI run from the dataset directory. A PostgreSQL job is prepared for GitHub and has not been executed there.
+
+
+
 Release preparation on `develop/v2.0`. No merge, tag, push, image publish, or cloud apply.
 
 - Split offline unit tests from embedding integration tests. A missing FastEmbed cache exits 2 with `INTEGRATION PREREQUISITE UNAVAILABLE` and does not download weights. The model id is `BAAI/bge-small-en-v1.5`. The observed ONNX snapshot is `aa8f8b060edb00e03bfdd08813a2949946c8ba55`.
 - Backup of an isolated SQLite file uses `Connection.backup` while the source connection stays open. Uploaded PDFs and checkpoint files are outside that backup.
 - The README, architecture notes, portfolio pages, and release assessment describe the local rules reviewer. They do not describe a production deployment.
-- GitHub Actions, Docker, n8n, and Terraform were not executed. `BENCHMARKS.md` is unchanged.
+- `BENCHMARKS.md` is unchanged. GitHub Actions has still not run. The later preview entry records the local image, PostgreSQL, n8n, and Terraform validation.
 
 
 

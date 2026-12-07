@@ -7,7 +7,8 @@ The sections below the "As built" block are the original design notes. `main` an
 Implemented and exercised locally with hosted inference off:
 
 - FastAPI desk and job API, PyMuPDF parsing, LangGraph workflow, closed-rule reviewer, Decimal verification, SQLite job store, local FastEmbed index, stdio MCP, JSON logs, and in-memory traces.
-- Optional code that is present and untested as a deployment: Pinecone client, PostgreSQL models, pgvector adapter, Groq live path, Ollama provider name, n8n import file, Docker image, Azure Terraform.
+- Exercised locally after the preview build: the container image, Compose, and PostgreSQL 16 for the job tables.
+- Still not a working deployment: Pinecone, pgvector, the Ollama provider, a complete n8n PDF submission, and Azure. Terraform validate passed. Apply was not run.
 
 ```mermaid
 flowchart TB
@@ -437,7 +438,7 @@ The completion log and the JSON formatter include `audit_id`. A Pinecone fallbac
 
 ## Deployment shape
 
-The running desk is one process and SQLite. `Dockerfile` and `docker-compose.yml` describe a non-root image and a loopback publish. They were not built or started. `infra/terraform` describes Azure resources that stay uncreated while `enable_resources` is false. `docs/DEPLOYMENT_VERIFICATION.md` records which of those statements were tested.
+The default desk is one process and SQLite. The image and Compose were started locally with a loopback publish. `infra/terraform` describes Azure resources that stay uncreated while `enable_resources` is false. `docs/DEPLOYMENT_VERIFICATION.md` records which of those statements were tested.
 
 ## What stays
 

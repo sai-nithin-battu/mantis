@@ -12,9 +12,9 @@ Install the desk with `python -m pip install -r requirements.txt`. Install the t
 
 Versions are lower bounds where the code needs a feature (`pydantic>=2.9`, `sqlalchemy>=2`, `mcp>=1.9,<2`). Other packages stay unpinned so this change does not force an upgrade of a working environment. `python -m pip check` reports whether the installed set is consistent. It does not search a vulnerability database.
 
-`pip-audit` is not installed here, and no vulnerability feed was downloaded. This note does not claim a clean security scan.
+`pip-audit` 2.10.0 scanned `requirements.lock` on 7 December 2026 and reported no known vulnerabilities. That is one scan of one freeze. It is not a claim that every future release is safe.
 
-These files are direct constraints, not a fully resolved lock. A fresh install can select newer compatible releases. Do not treat `pip check` as a lockfile or as a vulnerability scan.
+`requirements.txt` remains a direct constraint file. `requirements.lock` is `pip freeze` from the `mantis:preview` image built on 7 December 2026 with Python 3.11.18. It is the resolved set for that image. A fresh install from `requirements.txt` can still select newer compatible releases. `pip-audit` against the lock reported no known vulnerabilities on that date. That scan is not a guarantee against later advisories.
 
 ## FastEmbed cache
 

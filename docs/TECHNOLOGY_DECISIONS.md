@@ -180,9 +180,9 @@ Hardware notes refer to a typical student laptop (8–16 GB RAM, no separate GPU
 | Already solved? | `app/workflow.py` performs those steps on the job API. The graph remains the audit itself. |
 | Benefit | An importable file for a later n8n. |
 | Cost | A Node server that was not started, and a second copy of the classification rules. |
-| Hardware | A few hundred MB if it were run. Docker is not installed here. |
-| £0 | The JSON file is free. A paid n8n account was not created. |
-| Decision | **Import file only.** `automation/n8n/mantis-audit.json` was not executed. The Python test is the evidence. |
+| Hardware | n8n 1.76.1 used a 512 MiB container limit. |
+| £0 | The container image is free. A paid n8n account was not created. |
+| Decision | **Started, not a completed audit.** The CLI reached the API. The HTTP node sends no PDF, so the request was rejected. `app/workflow.py` remains the tested path. |
 
 ## More Azure deployment files
 
@@ -194,7 +194,7 @@ Hardware notes refer to a typical student laptop (8–16 GB RAM, no separate GPU
 | Cost | Files that can be mistaken for a live deployment. Applying them would create billed resources. |
 | Hardware | None, while `enable_resources` is false. |
 | £0 | Files only. No subscription was used. |
-| Decision | **Design only.** `infra/terraform` replaced the active AWS sketch. Terraform was not installed, so the files are unvalidated. Do not apply them. |
+| Decision | **Validated sketch.** Terraform 1.9.8 and azurerm 3.117.1 passed `fmt`, `init -backend=false`, and `validate`. No credentials and no apply. Do not apply them. |
 
 ## What to improve instead
 
