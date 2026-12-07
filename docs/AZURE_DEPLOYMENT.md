@@ -1,6 +1,6 @@
 # Azure deployment option
 
-The desk runs on one machine with SQLite and does not need Azure. This page is a design for a later deployment. No resource was created, and the Terraform has not been validated.
+The desk runs on one machine with SQLite and does not need Azure. This page is a design for a later deployment. Terraform validate passed. No resource was created and `apply` was not run. Local PostgreSQL 16 was tested for the job store and is not Azure Database for PostgreSQL.
 
 ## What would be required
 
@@ -19,8 +19,8 @@ A free allowance on a new subscription is a discount, not a statement that the s
 
 | Service | Why it is optional |
 | --- | --- |
-| Worker container app | The API can run an audit in the request. A separate worker needs a database the application has actually been tested against. PostgreSQL has not been executed. |
-| Azure Database for PostgreSQL | SQLite is the tested store. PostgreSQL models exist and were not run. |
+| Worker container app | The API can run an audit in the request. A separate Azure worker was not deployed. |
+| Azure Database for PostgreSQL | Not created. SQLite is the default. Local PostgreSQL 16 was tested and is not this service. |
 | Log Analytics | Useful once more than one replica exists. Ingestion is billed. |
 | Application Insights | Not declared. The process already logs JSON to stderr. A collector can read that later. |
 | pgvector | Not part of this design. The adapter refuses to connect. |

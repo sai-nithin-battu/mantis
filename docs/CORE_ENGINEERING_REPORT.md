@@ -1,6 +1,6 @@
 # Core engineering report
 
-Phases A to C are committed locally on `develop/v2.0`. Phase A is `5b98aae`, Phase B is `44941e5`, and Phase C is `94f92ab`. Phase D is local commit `6831aec`. Phase E, structured logs, is implemented and not committed. No live Groq or Pinecone call was made. Additional spend is £0. `main` and the tag `v1.0.0` remain at `d22cd4cc3071baac235c48611629ee747faa997a`. Nothing has been pushed.
+Published status: [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1) is on `main`. The report below records the work as it stood on `develop/v2.0`. Phases A to C are committed locally on `develop/v2.0`. Phase A is `5b98aae`, Phase B is `44941e5`, and Phase C is `94f92ab`. Phase D is local commit `6831aec`. Phase E, structured logs, is implemented and not committed. No live Groq or Pinecone call was made. Additional spend is £0. `main` and the tag `v1.0.0` remain at `d22cd4cc3071baac235c48611629ee747faa997a`. Nothing had been pushed when this report was written.
 
 ## Phase A — audit isolation
 

@@ -5,18 +5,18 @@ The desk still accepts `POST /api/audit` and writes one JSON row through `app/da
 ## Before and after
 
 ```mermaid
-flowchart LR
+flowchart TB
   upload["POST /api/audit"] --> parse["Parse on the request"]
   parse --> orchestration["LangGraph"]
-  orchestration --> blob["SQLite audits.result_json"]
+  orchestration --> blob["SQLite result JSON"]
 ```
 
 ```mermaid
-flowchart LR
+flowchart TB
   submit["POST /api/jobs"] --> row["audit_job queued"]
-  row --> worker["app/persistence/worker.py"]
+  row --> worker["Persistence worker"]
   worker --> orchestration["Same LangGraph pipeline"]
-  orchestration --> tables["stored_audit and child rows"]
+  orchestration --> tables["Audit and child rows"]
 ```
 
 `FastAPI BackgroundTasks` is not this queue. The request returns when the row is inserted. A worker has to call `run_once`.
