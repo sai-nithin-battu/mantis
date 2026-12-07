@@ -15,6 +15,8 @@ def main() -> int:
     entrypoint = (ROOT / "docker" / "entrypoint.sh").read_text(encoding="utf-8")
     if "runuser --user mantis" not in entrypoint:
         errors.append("The entrypoint does not drop to the mantis user")
+    if "requirements.lock" not in dockerfile:
+        errors.append("Dockerfile does not install requirements.lock")
     if "HF_HUB_OFFLINE=1" not in dockerfile:
         errors.append("Dockerfile does not keep the embedding download off")
     if ".env" in dockerfile and "COPY .env" in dockerfile:

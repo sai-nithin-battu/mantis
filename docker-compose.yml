@@ -11,7 +11,9 @@ services:
       MANTIS_EXPOSURE: network
       MANTIS_BIND: 0.0.0.0
       MANTIS_API_TOKEN: ${MANTIS_API_TOKEN:?Set MANTIS_API_TOKEN outside this file}
-      MANTIS_ALLOWED_HOSTS: localhost,127.0.0.1
+      # Docker DNS name "api" is not a public host. Network mode still refuses
+      # plain HTTP unless the Host header is localhost. The publish stays on 127.0.0.1.
+      MANTIS_ALLOWED_HOSTS: localhost,127.0.0.1,api
       HF_HUB_OFFLINE: "1"
       FASTEMBED_CACHE_PATH: /models
     ports:
@@ -67,11 +69,20 @@ services:
       N8N_DIAGNOSTICS_ENABLED: "false"
       N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
       WEBHOOK_URL: http://127.0.0.1:5678/
+      MANTIS_BASE_URL: http://api:8000
+      MANTIS_API_TOKEN: ${MANTIS_API_TOKEN:?Set MANTIS_API_TOKEN outside this file}
+      MANTIS_INVOICE_PDF: ${MANTIS_INVOICE_PDF:-/synthetic/invoice.pdf}
+      MANTIS_POLICY_PDF: ${MANTIS_POLICY_PDF:-/synthetic/policy.pdf}
+      MANTIS_IDEMPOTENCY_KEY: ${MANTIS_IDEMPOTENCY_KEY:-n8n-synthetic-audit}
     ports:
       - "127.0.0.1:5678:5678"
     volumes:
       - mantis-n8n:/home/node/.n8n
+      - ${MANTIS_SYNTHETIC_DIR:-./sample_docs}:/synthetic:ro
     mem_limit: 512m
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   mantis-data:

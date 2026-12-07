@@ -16,8 +16,9 @@ RUN useradd --create-home --shell /usr/sbin/nologin --uid 10001 mantis \
     && mkdir -p /data/jobs /data/checkpoints /models \
     && chown -R mantis:mantis /data /models
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt requirements.lock ./
+# The lock is the resolved set. requirements.txt stays the direct constraint file.
+RUN pip install --no-cache-dir -r requirements.lock
 
 COPY alembic.ini .
 COPY alembic ./alembic

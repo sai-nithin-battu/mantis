@@ -14,8 +14,13 @@ mkdir -p /data/jobs /data/checkpoints
 # prepared cache into a writable directory. This does not download weights.
 if [ -n "${FASTEMBED_CACHE_PATH:-}" ] && [ ! -w "$FASTEMBED_CACHE_PATH" ]; then
   mkdir -p /tmp/fastembed-cache
-  cp -a "$FASTEMBED_CACHE_PATH"/. /tmp/fastembed-cache/
-  export FASTEMBED_CACHE_PATH=/tmp/fastembed-cache
+  # A mode 600 file on a read-only mount cannot be copied by a mapped root.
+  # Keep the mount in that case. FastEmbed may warn, and it does not download.
+  if cp -a "$FASTEMBED_CACHE_PATH"/. /tmp/fastembed-cache/; then
+    export FASTEMBED_CACHE_PATH=/tmp/fastembed-cache
+  else
+    rm -rf /tmp/fastembed-cache
+  fi
 fi
 python -m app.migrate
 if [ "${MANTIS_ROLE:-api}" = "worker" ]; then
