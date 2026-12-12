@@ -1,36 +1,40 @@
 # Azure deployment guide
 
-No Azure resource has been created. This work spent $0. `enable_resources` is still false. Do not apply `infra/terraform/` until that plan is approved. The container must keep `MANTIS_LIVE_INFERENCE` unset.
+The restricted public demo is deployed. `enable_resources` still defaults to false, so a later plan creates nothing until that variable is set.
 
-## Shape, after a separate approval
+Public URL: https://mantis-v2.nicesea-55858031.germanywestcentral.azurecontainerapps.io
 
-- Resource group `rg-mantis-v2` in UK South.
-- Container Apps consumption environment, app `mantis-v2`.
+Image: `ghcr.io/sai-nithin-battu/mantis@sha256:6ded82c18bdd285a0b8260c5bf3c001817cdcc376c21eec10c4efc50915aa033`
+
+## Deployed shape
+
+- Resource group `rg-mantis-v2` remains in UK South.
+- Container Apps environment `mantis-v2-env` and app `mantis-v2` run in Germany West Central on the Consumption profile.
 - External HTTPS ingress, target port 8000, probe `/health`.
 - 0.5 vCPU, 1 GiB, minimum replicas 0, maximum 1.
 - Environment: `MANTIS_EXPOSURE=demo`, `MANTIS_BIND=0.0.0.0`, `MANTIS_PORT=8000`, `MANTIS_RETRIEVAL_STRATEGY=lexical`, `MANTIS_LIVE_INFERENCE=0`, `HF_HUB_OFFLINE=1`, `MANTIS_MAX_DESK_BYTES=33554432`.
-- Leave `GROQ_API_KEY`, `PINECONE_API_KEY`, and `MANTIS_API_TOKEN` unset.
+- `MANTIS_ALLOWED_HOSTS` and `CONTAINER_APP_HOSTNAME` are set to the public container app hostname.
+- `GROQ_API_KEY`, `PINECONE_API_KEY`, and `MANTIS_API_TOKEN` are unset.
+- Registry, storage, Key Vault, PostgreSQL, the worker, and monitoring were not created.
 
-Azure sets `CONTAINER_APP_HOSTNAME`. The process allows that host and treats the public scheme as HTTPS because the ingress terminates TLS. A caller-supplied `X-Forwarded-Proto` is ignored unless `MANTIS_TRUSTED_PROXIES` names the peer. Do not set `CONTAINER_APP_HOSTNAME` on a laptop. Local exposure on Azure refuses to start.
+The public hostname is allowed explicitly. HTTPS terminates at the ingress. Do not set `CONTAINER_APP_HOSTNAME` on a laptop.
 
-## Image
+## Live checks, 12 December 2026
 
-Azure pulls `ghcr.io/sai-nithin-battu/mantis@sha256:…`. The digest is the output of the `publish` job. Do not put a moving tag in `container_digest`. GHCR is free for a public image. Do not set `enable_registry`.
+`scripts/v2_demo_smoke.py` passed against the public URL. The sample audit and the three-document upload completed offline, with citation verification rate 1.0 and Decimal amounts `4500.00`, `1800.00`, and `7900.00`. Malformed PDF upload returned 400. Oversized upload returned 413. Stored audits and jobs returned 401. Documentation paths returned 404. The rate limit returned 429. The idle revision later reported 0 replicas and `ScaledToZero`.
 
-## Cost, checked on 12 December 2026
+`scripts/v2_azure_smoke.py` did not pass against the public URL, because the ingress returned 404 for the probe IP host header used by that local simulation.
 
-The consumption grant is 180,000 vCPU-seconds, 360,000 GiB-seconds, and 2 million requests per subscription per month. At 0.5 vCPU and 1 GiB that is about 100 hours of a running replica. Idle time is not billed when the minimum is 0, so a quiet demo stays inside the $10 ceiling. An always-on replica for a month is about $48 in public UK South examples and is outside that ceiling.
+## Cost
 
-GHCR adds $0. A Basic Azure registry is about $0.17 per day and is not in the plan. PostgreSQL B1ms, a storage account, Key Vault, a worker, and Log Analytics are not in the plan. Those flags stay false.
-
-The Terraform budget is $10 per month in the subscription's billing currency. It sends mail at 50% actual, 90% actual, and 100% forecast. That mail is not a spending cap. Azure continues to charge after the mail is sent. The student subscription spending limit is the control that stops charges. Do not remove it and do not convert the subscription to Pay-As-You-Go. The balance was not read because Azure CLI is not installed here.
+Germany West Central Consumption pricing read for this deployment is about $0.054 per hour while one 0.5 vCPU and 1 GiB replica is running. The monthly grant covers about 100 hours of that size. Scale-to-zero keeps idle time unbilled. The budget `mantis-v2-10` is filtered to `rg-mantis-v2` and reported £0.00 current spend. That alert does not stop spending. The student spending limit remained On.
 
 ## Rollback
 
-1. In Container Apps, open `mantis-v2` and activate the previous revision. That revision still points at the previous digest.
-2. Or deploy a new revision whose image is the last known-good `ghcr.io/sai-nithin-battu/mantis@sha256:…`.
-3. To stop all demo charges, delete the resource group `rg-mantis-v2`. With the registry, database, and workspace left off, that group is the app and its environment.
+1. Activate the previous revision of `mantis-v2`.
+2. Or deploy a new revision pinned to the last known-good digest.
+3. Delete `rg-mantis-v2` to remove the demo and stop its charges.
 
 ## Cleanup
 
-Deleting the resource group removes the app. There is no registry charge because no Azure registry is created.
+Deleting the resource group removes the app and its environment. No Azure registry was created.

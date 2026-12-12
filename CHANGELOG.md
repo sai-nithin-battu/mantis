@@ -6,6 +6,7 @@ Dates are in UTC.
 
 ## Unreleased
 
+- The restricted public demo runs on Azure Container Apps in Germany West Central, with the resource group kept in UK South. The public hostname is allowed explicitly, and the live demo smoke test passed.
 - Container startup failures in the V2 demo workflow print container state and logs, and the readiness check fails before the smoke test runs.
 - The non-root demo image keeps the process lock and in-flight index registry under `/data`, because `/app` is not writable by UID 10001.
 - The public demo image removes setuid and setgid bits from `mount` and `umount`.

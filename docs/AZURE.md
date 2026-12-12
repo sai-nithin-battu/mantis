@@ -1,20 +1,29 @@
-# Azure Container Apps, not yet created
+# Azure Container Apps public demo
 
-This page prepares a public demo on Azure Container Apps. No resource group, registry, or container app has been created. The V1 site at https://mantis-laoq.onrender.com/ is a different host and is not part of this plan. GitHub Actions has not run for this Azure change.
+The restricted Mantis V2 public demo is running on Azure Container Apps.
 
-`infra/terraform/` creates the consumption demo when `enable_resources` is true. That flag still defaults to false. The app image is `ghcr.io/sai-nithin-battu/mantis` pinned by digest. Registry, storage, Key Vault, PostgreSQL, the worker, and monitoring stay off unless their own flags are set. Do not apply until that plan is approved. A $10 budget alert is included and does not stop spending.
+Public URL: https://mantis-v2.nicesea-55858031.germanywestcentral.azurecontainerapps.io
 
-## What would be created, after approval
+The V1 site at https://mantis-laoq.onrender.com/ is a different host and was left unchanged.
 
-| Piece | Name | Why it is in the plan |
-| --- | --- | --- |
-| Resource group | `rg-mantis-v2` | One boundary so the demo can be deleted together. |
-| Region | UK South | Close to this project. Use another region only if the subscription has no Container Apps quota there. |
-| Container Apps environment | Consumption | The app is billed only while a replica is running. Dedicated workload profiles are reserved capacity and are not part of this plan. |
-| Container app | `mantis-v2` | One external HTTPS ingress, target port 8000, health probe `/health`. |
-| Scale | minimum 0, maximum 1 | Zero replicas while idle. One replica is enough for the demo and avoids a second copy of the SQLite file. |
-| Size | 0.5 vCPU, 1 GiB | The smallest practical size for this image. |
-| Registry | Not selected | See the cost section. A Basic registry is a daily charge even when the app is scaled to zero. |
+`infra/terraform/` creates the consumption demo when `enable_resources` is true. That flag still defaults to false. The app image is `ghcr.io/sai-nithin-battu/mantis` pinned by digest. Registry, storage, Key Vault, PostgreSQL, the worker, and monitoring stay off unless their own flags are set. A $10 budget alert is included and does not stop spending.
+
+## Deployed configuration
+
+| Piece | Value |
+| --- | --- |
+| Resource group | `rg-mantis-v2`, still in UK South, where it was created |
+| Container Apps region | Germany West Central |
+| Environment | `mantis-v2-env`, Consumption workload profile |
+| Container app | `mantis-v2` |
+| Image | `ghcr.io/sai-nithin-battu/mantis@sha256:6ded82c18bdd285a0b8260c5bf3c001817cdcc376c21eec10c4efc50915aa033` |
+| Ingress | External HTTPS, insecure connections off, target port 8000 |
+| Scale | Minimum replicas 0, maximum replicas 1, HTTP scale rule `http-scaler` |
+| Size | 0.5 vCPU, 1 GiB |
+| Registry | Not created |
+| Budget | `mantis-v2-10`, amount 10, filtered to resource group `rg-mantis-v2` |
+
+The subscription policy `sys.regionrestriction` allows Austria East, Germany West Central, Norway East, Denmark East, and Spain Central. UK South is outside that list, so the environment cannot be created there. Germany West Central is permitted and lists a Consumption profile. The resource group location cannot be changed in place, so the group stays in UK South and the environment runs in Germany West Central.
 
 Environment for the app:
 
@@ -26,9 +35,13 @@ MANTIS_RETRIEVAL_STRATEGY=lexical
 MANTIS_LIVE_INFERENCE=0
 HF_HUB_OFFLINE=1
 MANTIS_MAX_DESK_BYTES=33554432
+LANGSMITH_TRACING=false
+LANGCHAIN_TRACING_V2=false
+MANTIS_ALLOWED_HOSTS=<public container app hostname>
+CONTAINER_APP_HOSTNAME=<public container app hostname>
 ```
 
-Leave `GROQ_API_KEY`, `PINECONE_API_KEY`, and `MANTIS_API_TOKEN` unset. Azure injects `CONTAINER_APP_HOSTNAME`. The process allows that hostname and treats the public scheme as HTTPS, because the ingress terminates TLS and then connects to the container with HTTP. A caller-supplied `X-Forwarded-Proto` is still ignored unless `MANTIS_TRUSTED_PROXIES` names the immediate peer. Do not set `CONTAINER_APP_HOSTNAME` on a laptop.
+`GROQ_API_KEY`, `PINECONE_API_KEY`, and `MANTIS_API_TOKEN` are unset. The public hostname is allowed explicitly because the live app rejected that host before those two values were set. HTTPS terminates at the ingress and then connects to the container with HTTP. A caller-supplied `X-Forwarded-Proto` is still ignored unless `MANTIS_TRUSTED_PROXIES` names the immediate peer.
 
 The image starts as root only long enough to prepare `/data`, then `runuser` continues as `mantis`. SQLite files live on the container filesystem. Scale-to-zero and a new revision delete them. That is expected for this demo.
 
@@ -39,28 +52,53 @@ flowchart LR
   app --> sqlite["Ephemeral SQLite under /data"]
 ```
 
+## Smoke checks on 12 December 2026
+
+These results were measured against the live URL after the Germany West Central deployment.
+
+- `/health` returned HTTP 200, `status=ok`, and `exposure=demo`.
+- The running revision image is the digest above. The revision later reported `Healthy`, and the container started with restart count 0.
+- HTTP `/health` returned 301 to the HTTPS URL.
+- `scripts/v2_demo_smoke.py` against the public URL printed `v2 demo smoke passed`.
+- The sample audit and the three-document upload each returned HTTP 201, status `completed`, `execution_mode=offline`, and citation verification rate 1.0.
+- Confirmed Decimal amounts were `4500.00` from `(145.00 - 120.00) * 180`, `1800.00` from `6800.00 - 5000.00`, and `7900.00` from `32900.00 - 25000.00`.
+- `4500.00` and `1800.00` were confirmed discrepancies. `7900.00` was a confirmed calculation with effect `information` and `impact_confirmed=false`. The audit total stayed `review`, and `confirmed_financial_total` was null because the losses may overlap.
+- Sample and upload audit ids differed.
+- A malformed PDF returned HTTP 400. A file over 8 MB returned HTTP 413. Nine files returned HTTP 400.
+- `/api/audits` and `POST /api/jobs` returned HTTP 401. `/docs`, `/redoc`, and `/openapi.json` returned HTTP 404.
+- The demo smoke test received HTTP 429 from the rate limit.
+- `/health/operations` reported `execution_mode=offline`, `live_inference=false`, `hosted_inference=disabled`, and `process_model_calls=0`. Container logs contained lexical retrieval and offline review, and did not contain Groq, Pinecone, or OpenAI.
+- After the checks, `/data/desk.sqlite` was 40960 bytes and `/data/jobs.sqlite` was 90112 bytes. The desk cap is 33554432 bytes. The cap itself was not filled to the point of rejection.
+- After the idle period, the revision reported 0 replicas and `ScaledToZero`.
+- The browser desk loaded, and the one-click sample audit completed with 100% of citations found on the named page.
+
+`scripts/v2_azure_smoke.py` is written for a local simulated host and sets probe `Host` headers. Against the public ingress, the probe IP host check returned HTTP 404, so that script did not pass on the live URL.
+
 ## Cost, checked on 12 December 2026
 
-Microsoft's Container Apps billing page gives each subscription, each month, 180,000 vCPU-seconds, 360,000 GiB-seconds, and 2 million requests before consumption charges. At 0.5 vCPU and 1 GiB that grant covers about 100 hours of a running replica. With the minimum replica count at 0, idle time is not billed. An always-on replica is a different shape: public UK South examples put one 0.5 vCPU and 1 GiB replica for a full month near $48, which is outside the $10 plan. The demo must be allowed to scale to zero.
+Germany West Central retail prices read for this deployment are $0.000024 per vCPU-second of active usage, $0.000003 per GiB-second of active memory, and $0.40 per million requests. At 0.5 vCPU and 1 GiB, one running replica is about $0.054 per hour. The monthly grant of 180,000 vCPU-seconds, 360,000 GiB-seconds, and 2 million requests covers about 100 hours of this replica size. Idle time is not billed while the replica count is zero. An always-on replica for a 730-hour month would be about $39.42, which is outside the $10 alert plan.
 
-There is no free Azure Container Registry SKU in the current registry documentation. Basic registry list price is about $0.1666 per day, about $5 per month, including 10 GiB of storage, and that charge continues while the registry exists. A remote `az acr build` also consumes task compute. That registry is the part of this plan that does not fit a $0–$2 monthly target.
+The budget `mantis-v2-10` reported current spend £0.00. A month-to-date Cost Management query returned no rows earlier in this deployment, and a later retry was refused with HTTP 429. Those figures are not an invoice. The Azure for Students spending limit remained On. Do not remove the spending limit and do not convert the subscription to Pay-As-You-Go.
 
-Leaving the registry out requires an image hosted somewhere else. This session cannot push to GitHub Container Registry, and it has no Docker daemon. Those alternatives stay closed until an image can be published without a new paid registry.
+GHCR adds no Azure registry charge. A Basic Azure registry, PostgreSQL, a storage account, Key Vault, a worker, and Log Analytics were not created.
 
-Log Analytics, if a workspace is attached, has its own ingestion price after the Azure Monitor free allowance. Demo logs should stay small, but that allowance was not read from this subscription. A budget alert at $5 can send mail. It does not stop spending. Azure for Students uses the subscription spending limit and the remaining credit for that. Do not remove the spending limit and do not convert the subscription to Pay-As-You-Go.
+## Known limitations
 
-This session could not read the subscription, the remaining credit, or the UK South quota. Azure CLI is not installed here, and a device login was not started.
+- The resource group remains in UK South. Child Container Apps resources run in Germany West Central.
+- Azure returned `minReplicas` as null after deployment. Terraform state stores minimum replicas 0, and the idle revision scaled to zero.
+- Demo mode is one shared SQLite file. It is not tenant isolation.
+- Stored audits disappear when the replica scales to zero or a new revision starts.
+- The $10 budget sends mail. It does not stop spending.
+- The desk labels an information-effect calculation as calculated VAT. The API classifies the £7900.00 approval-threshold figure as `spending_limit` with effect `information`, and it is not a confirmed loss.
+- Prompt-injection checks report detection and containment separately. Phrase detection is not a complete injection defence.
+- The 47 documented HIGH image findings remain accepted only for this restricted public demo until 11 January 2027.
 
-## What you can check in the portal
+## Rollback
 
-1. Sign in at https://portal.azure.com with the student account.
-2. Subscriptions. Confirm the offer is Azure for Students, the state is Active, and a spending limit is on.
-3. Cost Management + Billing. Read the remaining student credit. Do not add a payment method.
-4. The same area, Budgets. A $5 budget can notify you. It is not a cap.
-5. Usage + quotas for the subscription, filtered to UK South and Container Apps. The demo needs one consumption environment and one app.
+1. In Container Apps, open `mantis-v2` and activate the previous revision. That revision still points at the previous digest.
+2. Or deploy a new revision whose image is the last known-good `ghcr.io/sai-nithin-battu/mantis@sha256:…`.
+3. To stop all demo charges, delete the resource group `rg-mantis-v2`. With the registry, database, and workspace left off, that group is the app and its environment.
 
-## After an approved deployment
+## Cleanup
 
-Rollback is a new revision that points at the previous image tag, or deactivating the latest revision in the container app. Cleanup that stops charges is deleting the resource group `rg-mantis-v2`, including the registry if one was created. Deleting the app alone leaves a registry billing.
-
-GitHub Actions for `.github/workflows/v2-demo.yml` is a separate check. It has not run for this Azure change.
+Deleting the resource group removes the app. There is no registry charge because no Azure registry is created.

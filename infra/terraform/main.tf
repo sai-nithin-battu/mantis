@@ -22,6 +22,11 @@ provider "azurerm" {
 
 locals {
   container_image = "ghcr.io/sai-nithin-battu/mantis@${var.container_digest}"
+  api_hostname = (
+    var.enable_resources
+    ? "${var.name_prefix}-${var.environment}.${azurerm_container_app_environment.mantis[0].default_domain}"
+    : ""
+  )
 }
 
 resource "azurerm_resource_group" "mantis" {
@@ -101,7 +106,7 @@ resource "azurerm_log_analytics_workspace" "mantis" {
 resource "azurerm_container_app_environment" "mantis" {
   count                      = var.enable_resources ? 1 : 0
   name                       = "${var.name_prefix}-${var.environment}-env"
-  location                   = azurerm_resource_group.mantis[0].location
+  location                   = var.container_apps_location
   resource_group_name        = azurerm_resource_group.mantis[0].name
   log_analytics_workspace_id = var.enable_monitoring ? azurerm_log_analytics_workspace.mantis[0].id : null
   tags                       = var.tags
@@ -113,6 +118,7 @@ resource "azurerm_container_app" "api" {
   container_app_environment_id = azurerm_container_app_environment.mantis[0].id
   resource_group_name          = azurerm_resource_group.mantis[0].name
   revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
   tags                         = var.tags
 
   ingress {
@@ -129,6 +135,11 @@ resource "azurerm_container_app" "api" {
   template {
     min_replicas = 0
     max_replicas = 1
+
+    http_scale_rule {
+      name                = "http-scaler"
+      concurrent_requests = "10"
+    }
 
     container {
       name   = "api"
@@ -206,6 +217,16 @@ resource "azurerm_container_app" "api" {
       env {
         name  = "LANGCHAIN_TRACING_V2"
         value = "false"
+      }
+
+      env {
+        name  = "MANTIS_ALLOWED_HOSTS"
+        value = local.api_hostname
+      }
+
+      env {
+        name  = "CONTAINER_APP_HOSTNAME"
+        value = local.api_hostname
       }
     }
   }

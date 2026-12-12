@@ -8,6 +8,16 @@ output "resource_group_name" {
   value       = try(azurerm_resource_group.mantis[0].name, null)
 }
 
+output "container_apps_location" {
+  description = "Region of the Container Apps environment, or null when resources are disabled."
+  value       = try(azurerm_container_app_environment.mantis[0].location, null)
+}
+
+output "api_fqdn" {
+  description = "Public hostname of the API container app, or null when resources are disabled."
+  value       = try(azurerm_container_app.api[0].ingress[0].fqdn, null)
+}
+
 output "registry_login_server" {
   description = "Registry host. Not a credential."
   value       = try(azurerm_container_registry.mantis[0].login_server, null)

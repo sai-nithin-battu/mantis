@@ -52,9 +52,15 @@ variable "tenant_id" {
 }
 
 variable "location" {
-  description = "Azure region."
+  description = "Azure region of the resource group. The existing group stays in the region where it was created."
   type        = string
   default     = "uksouth"
+}
+
+variable "container_apps_location" {
+  description = "Region for the Container Apps environment. Must be allowed by the subscription and support Consumption."
+  type        = string
+  default     = "germanywestcentral"
 }
 
 variable "environment" {
