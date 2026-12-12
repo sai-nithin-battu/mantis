@@ -16,6 +16,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MANTIS_DATABASE_URL=sqlite:////data/jobs.sqlite \
     MANTIS_JOB_DIR=/data/jobs \
     MANTIS_MIGRATE_LOCK=/data/migrate.lock \
+    MANTIS_INDEX_REGISTRY=/data/.mantis_inflight.json \
     HOME=/home/mantis
 
 WORKDIR /app

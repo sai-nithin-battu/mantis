@@ -7,6 +7,7 @@ Dates are in UTC.
 ## Unreleased
 
 - Container startup failures in the V2 demo workflow print container state and logs, and the readiness check fails before the smoke test runs.
+- The non-root demo image keeps the process lock and in-flight index registry under `/data`, because `/app` is not writable by UID 10001.
 
 ## 2.0.0-preview.2 - 2026-12-07
 
