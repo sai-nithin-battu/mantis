@@ -1,0 +1,25 @@
+# Public demo on Render's free web plan. This file does not start PostgreSQL,
+# a worker, n8n, or a paid disk. Applying the blueprint creates a second
+# service. Do not apply it while mantis-laoq must stay on release/v1.0-render.
+# The two services share one workspace allowance of 750 free instance hours.
+services:
+  - type: web
+    name: mantis-demo
+    runtime: docker
+    plan: free
+    branch: fix/v2-render-deployment
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: MANTIS_EXPOSURE
+        value: demo
+      - key: MANTIS_BIND
+        value: 0.0.0.0
+      - key: MANTIS_RETRIEVAL_STRATEGY
+        value: lexical
+      - key: MANTIS_LIVE_INFERENCE
+        value: "0"
+      - key: HF_HUB_OFFLINE
+        value: "1"
+      - key: MANTIS_MAX_DESK_BYTES
+        value: "33554432"

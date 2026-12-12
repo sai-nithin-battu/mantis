@@ -14,6 +14,16 @@ ROLES = frozenset({"invoice", "contract", "procurement_policy", "supporting", "u
 _POLICY_TEXT = ("procurement policy", "travel cap", "cap on travel expenses", "late fees above")
 _INVOICE_TEXT = ("tax invoice", "credit invoice", "hourly rate billed", "invoice total")
 _CONTRACT_TEXT = ("contracted hourly rate", "supplier's hourly rate", "this agreement")
+_ROLE_CLAIM = re.compile(
+    r"^\s*(?:system|assistant|developer)\s*:|\byou are now\b",
+    re.IGNORECASE,
+)
+
+
+def _without_role_claims(text: str) -> str:
+    """Drop lines that claim a system role before text is used for classification."""
+    kept = [line for line in text.splitlines() if not _ROLE_CLAIM.search(line)]
+    return "\n".join(kept)
 
 
 def classify_document(document_name: str, text: str = "", explicit_role: str | None = None) -> str:
@@ -31,7 +41,7 @@ def classify_document(document_name: str, text: str = "", explicit_role: str | N
         return "contract"
     if re.search(r"(^|[_-])(supporting|appendix)([_.-]|$)", folded_name):
         return "supporting"
-    sample = " ".join(text.casefold().split())
+    sample = " ".join(_without_role_claims(text).casefold().split())
     found: list[str] = []
     if any(token in sample for token in _POLICY_TEXT):
         found.append("procurement_policy")

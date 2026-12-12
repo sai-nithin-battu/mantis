@@ -702,3 +702,42 @@ def test_a_validated_rate_without_quantity_does_not_confirm_a_total() -> None:
     assert checked[0].calculation is not None
     assert checked[0].calculation.amount is None
     assert checked[0].calculation.unit_amount == "50.00"
+
+
+def test_cfo_approval_threshold_is_not_a_confirmed_loss() -> None:
+    """An invoice above an approval limit is calculated and is not a loss."""
+    from app.money import calculation_for_finding
+
+    finding = Discrepancy(
+        category="policy_violation",
+        severity="high",
+        summary="The invoice total of £650 exceeds £500 and requires CFO approval.",
+        citations=[
+            Citation(document_name="invoice.pdf", page_number=1, quote="Invoice total: £650."),
+            Citation(
+                document_name="policy.pdf",
+                page_number=1,
+                quote="CFO approval is required for any single invoice over £500.",
+            ),
+        ],
+    )
+    calculation = calculation_for_finding(finding)
+    assert calculation is not None
+    assert calculation.status == "confirmed"
+    assert calculation.amount == "150.00"
+    assert calculation.effect == "information"
+    assert confirmed_financial_total([calculation]) is None
+    pages = [
+        {"document_name": "invoice.pdf", "page_number": 1, "text": "Invoice total: £650."},
+        {
+            "document_name": "policy.pdf",
+            "page_number": 1,
+            "text": "CFO approval is required for any single invoice over £500.",
+        },
+    ]
+    checked, _score = verify_discrepancies(pages, [finding.model_dump()])
+    assert checked[0].verified is True
+    assert checked[0].impact_confirmed is False
+    assert checked[0].calculation is not None
+    assert checked[0].calculation.amount == "150.00"
+    assert checked[0].calculation.effect == "information"

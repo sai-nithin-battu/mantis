@@ -31,12 +31,12 @@ from app.access import (
     host_is_allowed,
     https_is_required,
     origin_is_allowed,
-    path_requires_auth,
     rate_limit_allows,
+    request_needs_token,
 )
 
 from app import __version__
-from app.database import get_metrics, init_db, list_audits, save_audit
+from app.database import DeskStorageLimit, get_metrics, init_db, list_audits, save_audit
 from app.graph import load_project_env, quote_found_on_page, run_audit_pipeline
 from app.telemetry import traced
 from app.money import publish_financial_total
@@ -104,6 +104,12 @@ async def lifespan(_app: FastAPI):
         logger.info(
             "Mantis exposure is local. Callers are not authenticated. "
             "Bind to 127.0.0.1. Localhost is not an authentication boundary."
+        )
+    elif mode == "demo":
+        logger.info(
+            "Mantis exposure is demo. Sample and upload audits are public. "
+            "Stored audits and jobs still require the shared secret. "
+            "Serve this process only behind HTTPS."
         )
     else:
         logger.info(
@@ -199,11 +205,7 @@ async def _guard_requests(request: Request, call_next, path: str):  # type: igno
                     )
                 },
             )
-        if (
-            path_requires_auth(path)
-            and exposure() == "network"
-            and not caller_is_authorised(request.headers)
-        ):
+        if request_needs_token(path) and not caller_is_authorised(request.headers):
             note_process("auth_failures")
             log_event(
                 "authentication_rejected",
@@ -366,6 +368,39 @@ async def _execute(
     return run.state, latency_ms
 
 
+def _persist_audit(audit: AuditResponse, started: float) -> None:
+    """Save one audit. A full desk file is a limit, not a hidden failure."""
+    try:
+        save_audit(audit)
+    except DeskStorageLimit as exc:
+        note_process("audits_failed")
+        note_process("limit_rejections")
+        log_event(
+            "resource_limit_exceeded",
+            stage="persistence",
+            outcome="denied",
+            error_category="limit",
+            duration_ms=elapsed_ms(started),
+        )
+        raise HTTPException(
+            status_code=429,
+            detail="The desk database is at its byte cap. This audit was not stored.",
+        ) from exc
+    except Exception as exc:
+        note_process("audits_failed")
+        log_event(
+            "audit_failed",
+            stage="persistence",
+            outcome="error",
+            error_category="persistence",
+            duration_ms=elapsed_ms(started),
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="The audit result could not be saved.",
+        ) from exc
+
+
 async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
     """Parse, review, and persist one audit under a concurrency cap.
 
@@ -394,7 +429,13 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
         ) from exc
     scope = AuditScope(
         new_audit_id(),
-        owner_principal="shared-secret" if exposure() == "network" else "local",
+        owner_principal=(
+            "shared-secret"
+            if exposure() == "network"
+            else "demo"
+            if exposure() == "demo"
+            else "local"
+        ),
         document_names=tuple(name for name, _payload in documents),
     )
     audit_token = bind_audit_id(scope.audit_id)
@@ -539,24 +580,10 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
             stage="money",
             outcome=str(money_total[1]),
         )
-        try:
-            save_audit(audit)
-        except Exception as exc:
-            note_process("audits_failed")
-            log_event(
-                "audit_failed",
-                stage="persistence",
-                outcome="error",
-                error_category="persistence",
-                duration_ms=elapsed_ms(started),
-            )
-            raise HTTPException(
-                status_code=500,
-                detail="The audit result could not be saved.",
-            ) from exc
+        _persist_audit(audit, started)
         log_event("audit_persistence_completed", stage="persistence", outcome="ok")
         audit.latency_ms = elapsed_ms(started)
-        save_audit(audit)
+        _persist_audit(audit, started)
         if finished:
             note_process("audits_succeeded")
             log_event(

@@ -511,6 +511,7 @@ def calculation_for_finding(discrepancy: Discrepancy) -> FinancialCalculation | 
             citations,
             _INVOICE_TOTAL,
             _APPROVAL_LIMIT,
+            counts_as_loss=False,
         )
     if "vat" in summary.casefold():
         net = rate = gross = None
@@ -556,6 +557,8 @@ def _pair_calculation(
     citations: list,
     spent_pattern: re.Pattern[str],
     limit_pattern: re.Pattern[str],
+    *,
+    counts_as_loss: bool = True,
 ) -> FinancialCalculation | None:
     spent = limit = None
     for citation in citations:
@@ -581,7 +584,17 @@ def _pair_calculation(
             )
     if spent is None or limit is None:
         return None
-    return calculate("spending_limit", [spent, limit])
+    result = calculate("spending_limit", [spent, limit])
+    if counts_as_loss or result.effect != "discrepancy":
+        return result
+    return result.model_copy(
+        update={
+            "effect": "information",
+            "review_reason": (
+                "The amount above the approval threshold is not a confirmed loss."
+            ),
+        }
+    )
 
 
 def calculation_fingerprint(calculation: FinancialCalculation) -> tuple[str, ...]:

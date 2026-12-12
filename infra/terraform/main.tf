@@ -1,14 +1,7 @@
-# Azure sketch for a later deployment. Nothing here has been applied.
-# enable_resources defaults to false, so a plan creates no resources until
-# that variable is set. Terraform was not installed in the environment that
-# `terraform fmt -check`, `terraform init -backend=false`, and
-# `terraform validate` passed with Terraform 1.9.8 and azurerm 3.117.1.
-# No Azure credentials were used and terraform apply was not run.
-# This sketch is not a working deployment. The application has no Azure Blob
-# adapter. A local PostgreSQL test is not this Azure server.
-#
-# State can contain resource ids and secret references. Keep the state file
-# in locked remote storage before any real plan. Do not commit state.
+# Consumption demo. enable_resources defaults to false, so a plan creates
+# nothing until that variable is set. Registry, storage, Key Vault, PostgreSQL,
+# the worker, and monitoring stay off. Do not apply without approval.
+# State can contain resource ids. Do not commit state.
 
 terraform {
   required_version = ">= 1.5.0"
@@ -26,15 +19,19 @@ provider "azurerm" {
   subscription_id = var.subscription_id
 }
 
+locals {
+  container_image = "ghcr.io/sai-nithin-battu/mantis@${var.container_digest}"
+}
+
 resource "azurerm_resource_group" "mantis" {
   count    = var.enable_resources ? 1 : 0
-  name     = "${var.name_prefix}-${var.environment}-rg"
+  name     = "rg-${var.name_prefix}-${var.environment}"
   location = var.location
   tags     = var.tags
 }
 
 resource "azurerm_user_assigned_identity" "app" {
-  count               = var.enable_resources ? 1 : 0
+  count               = var.enable_resources && (var.enable_registry || var.enable_key_vault) ? 1 : 0
   name                = "${var.name_prefix}-${var.environment}-id"
   location            = azurerm_resource_group.mantis[0].location
   resource_group_name = azurerm_resource_group.mantis[0].name
@@ -42,7 +39,7 @@ resource "azurerm_user_assigned_identity" "app" {
 }
 
 resource "azurerm_container_registry" "mantis" {
-  count               = var.enable_resources ? 1 : 0
+  count               = var.enable_resources && var.enable_registry ? 1 : 0
   name                = replace("${var.name_prefix}${var.environment}acr", "-", "")
   resource_group_name = azurerm_resource_group.mantis[0].name
   location            = azurerm_resource_group.mantis[0].location
@@ -52,14 +49,14 @@ resource "azurerm_container_registry" "mantis" {
 }
 
 resource "azurerm_role_assignment" "acr_pull" {
-  count                = var.enable_resources ? 1 : 0
+  count                = var.enable_resources && var.enable_registry ? 1 : 0
   scope                = azurerm_container_registry.mantis[0].id
   role_definition_name = "AcrPull"
   principal_id         = azurerm_user_assigned_identity.app[0].principal_id
 }
 
 resource "azurerm_storage_account" "audit" {
-  count                         = var.enable_resources ? 1 : 0
+  count                         = var.enable_resources && var.enable_storage ? 1 : 0
   name                          = substr(replace("${var.name_prefix}${var.environment}audit", "-", ""), 0, 24)
   resource_group_name           = azurerm_resource_group.mantis[0].name
   location                      = azurerm_resource_group.mantis[0].location
@@ -71,14 +68,14 @@ resource "azurerm_storage_account" "audit" {
 }
 
 resource "azurerm_storage_container" "uploads" {
-  count                 = var.enable_resources ? 1 : 0
+  count                 = var.enable_resources && var.enable_storage ? 1 : 0
   name                  = "uploads"
   storage_account_name  = azurerm_storage_account.audit[0].name
   container_access_type = "private"
 }
 
 resource "azurerm_key_vault" "mantis" {
-  count                      = var.enable_resources ? 1 : 0
+  count                      = var.enable_resources && var.enable_key_vault ? 1 : 0
   name                       = substr("${var.name_prefix}-${var.environment}-kv", 0, 24)
   location                   = azurerm_resource_group.mantis[0].location
   resource_group_name        = azurerm_resource_group.mantis[0].name
@@ -111,19 +108,14 @@ resource "azurerm_container_app_environment" "mantis" {
 
 resource "azurerm_container_app" "api" {
   count                        = var.enable_resources ? 1 : 0
-  name                         = "${var.name_prefix}-${var.environment}-api"
+  name                         = "${var.name_prefix}-${var.environment}"
   container_app_environment_id = azurerm_container_app_environment.mantis[0].id
   resource_group_name          = azurerm_resource_group.mantis[0].name
   revision_mode                = "Single"
   tags                         = var.tags
 
-  identity {
-    type         = "UserAssigned"
-    identity_ids = [azurerm_user_assigned_identity.app[0].id]
-  }
-
   ingress {
-    external_enabled = false
+    external_enabled = true
     target_port      = 8000
     transport        = "http"
 
@@ -134,18 +126,30 @@ resource "azurerm_container_app" "api" {
   }
 
   template {
-    min_replicas = 1
+    min_replicas = 0
     max_replicas = 1
 
     container {
       name   = "api"
-      image  = var.container_image
+      image  = local.container_image
       cpu    = 0.5
       memory = "1Gi"
 
+      liveness_probe {
+        transport = "HTTP"
+        port      = 8000
+        path      = "/health"
+      }
+
+      readiness_probe {
+        transport = "HTTP"
+        port      = 8000
+        path      = "/health"
+      }
+
       env {
         name  = "MANTIS_EXPOSURE"
-        value = "network"
+        value = "demo"
       }
 
       env {
@@ -154,16 +158,40 @@ resource "azurerm_container_app" "api" {
       }
 
       env {
-        name        = "MANTIS_API_TOKEN"
-        secret_name = "api-token"
+        name  = "MANTIS_PORT"
+        value = "8000"
+      }
+
+      env {
+        name  = "MANTIS_RETRIEVAL_STRATEGY"
+        value = "lexical"
+      }
+
+      env {
+        name  = "MANTIS_LIVE_INFERENCE"
+        value = "0"
+      }
+
+      env {
+        name  = "HF_HUB_OFFLINE"
+        value = "1"
+      }
+
+      env {
+        name  = "MANTIS_MAX_DESK_BYTES"
+        value = "33554432"
+      }
+
+      env {
+        name  = "LANGSMITH_TRACING"
+        value = "false"
+      }
+
+      env {
+        name  = "LANGCHAIN_TRACING_V2"
+        value = "false"
       }
     }
-  }
-
-  secret {
-    name                = "api-token"
-    key_vault_secret_id = var.api_token_secret_id
-    identity            = azurerm_user_assigned_identity.app[0].id
   }
 }
 
@@ -176,12 +204,12 @@ resource "azurerm_container_app" "worker" {
   tags                         = var.tags
 
   template {
-    min_replicas = 1
+    min_replicas = 0
     max_replicas = 1
 
     container {
       name   = "worker"
-      image  = var.container_image
+      image  = local.container_image
       cpu    = 0.5
       memory = "1Gi"
 
@@ -190,6 +218,50 @@ resource "azurerm_container_app" "worker" {
         value = "worker"
       }
     }
+  }
+}
+
+resource "azurerm_consumption_budget_subscription" "demo" {
+  count           = var.enable_resources ? 1 : 0
+  name            = "mantis-v2-10"
+  subscription_id = "/subscriptions/${var.subscription_id}"
+  amount          = 10
+  time_grain      = "Monthly"
+
+  time_period {
+    start_date = "2026-12-01T00:00:00Z"
+    end_date   = "2027-12-01T00:00:00Z"
+  }
+
+  filter {
+    dimension {
+      name   = "ResourceGroupName"
+      values = [azurerm_resource_group.mantis[0].name]
+    }
+  }
+
+  notification {
+    enabled        = true
+    threshold      = 50
+    operator       = "GreaterThanOrEqualTo"
+    threshold_type = "Actual"
+    contact_emails = [var.budget_notification_email]
+  }
+
+  notification {
+    enabled        = true
+    threshold      = 90
+    operator       = "GreaterThanOrEqualTo"
+    threshold_type = "Actual"
+    contact_emails = [var.budget_notification_email]
+  }
+
+  notification {
+    enabled        = true
+    threshold      = 100
+    operator       = "GreaterThanOrEqualTo"
+    threshold_type = "Forecasted"
+    contact_emails = [var.budget_notification_email]
   }
 }
 

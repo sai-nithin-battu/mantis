@@ -1,3 +1,8 @@
+output "container_image" {
+  description = "Public GHCR image pinned by digest. Empty until container_digest is set."
+  value       = var.container_digest == "" ? null : local.container_image
+}
+
 output "resource_group_name" {
   description = "Resource group name, or null when resources are disabled."
   value       = try(azurerm_resource_group.mantis[0].name, null)

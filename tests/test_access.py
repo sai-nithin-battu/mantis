@@ -248,6 +248,129 @@ def test_forwarded_headers_are_ignored_unless_the_peer_is_trusted(
         assert still_http.status_code == 403
 
 
+def test_render_uses_its_port_and_public_https(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Render's proxy connects to 0.0.0.0:$PORT over HTTP. The public URL is HTTPS."""
+    from app.access import AccessConfigurationError
+    from app.serve import main, parse_args
+
+    monkeypatch.delenv("MANTIS_BIND", raising=False)
+    monkeypatch.delenv("MANTIS_PORT", raising=False)
+    monkeypatch.delenv("PORT", raising=False)
+    monkeypatch.delenv("RENDER", raising=False)
+    monkeypatch.setenv("MANTIS_EXPOSURE", "local")
+    assert parse_args([]).host == "127.0.0.1"
+    assert parse_args([]).port == 8000
+    monkeypatch.setenv("PORT", "10000")
+    assert parse_args([]).port == 10000
+    monkeypatch.setenv("MANTIS_PORT", "8000")
+    assert parse_args([]).port == 8000
+    monkeypatch.delenv("MANTIS_PORT", raising=False)
+    monkeypatch.setenv("PORT", "not-a-port")
+    with pytest.raises(AccessConfigurationError):
+        parse_args([])
+    monkeypatch.setenv("PORT", "10000")
+    monkeypatch.setenv("RENDER", "true")
+    with pytest.raises(AccessConfigurationError, match="platform proxy cannot reach"):
+        main([])
+    token = _token()
+    monkeypatch.setenv("MANTIS_EXPOSURE", "network")
+    monkeypatch.setenv("MANTIS_API_TOKEN", token)
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", "mantis-demo.onrender.com")
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://mantis-demo.onrender.com")
+    assert parse_args([]).host == "0.0.0.0"
+    assert parse_args([]).port == 10000
+    auth = {"Authorization": f"Bearer {token}"}
+    with TestClient(app) as client:
+        health = client.get("/health", headers={"Host": "mantis-demo.onrender.com"})
+        assert health.status_code == 200
+        assert health.json()["exposure"] == "network"
+        missing = client.post(
+            "/api/audit/sample",
+            headers={"Host": "mantis-demo.onrender.com", "Origin": "https://mantis-demo.onrender.com"},
+        )
+        assert missing.status_code == 401
+        listed = client.get(
+            "/api/audits",
+            headers={
+                **auth,
+                "Host": "mantis-demo.onrender.com",
+                "Origin": "https://mantis-demo.onrender.com",
+                "X-Forwarded-Proto": "http",
+            },
+        )
+        assert listed.status_code == 200
+        other = client.get("/health", headers={"Host": "evil.example"})
+        assert other.status_code == 400
+
+
+def test_azure_container_apps_accepts_its_https_hostname(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Azure's ingress connects over HTTP. The public hostname stays HTTPS."""
+    from app.access import AccessConfigurationError
+    from app.serve import main, parse_args
+
+    host = "mantis-v2.example.uksouth.azurecontainerapps.io"
+    monkeypatch.delenv("RENDER", raising=False)
+    monkeypatch.delenv("MANTIS_BIND", raising=False)
+    monkeypatch.setenv("MANTIS_PORT", "8000")
+    monkeypatch.setenv("MANTIS_EXPOSURE", "local")
+    monkeypatch.setenv("CONTAINER_APP_HOSTNAME", host)
+    with pytest.raises(AccessConfigurationError, match="platform proxy cannot reach"):
+        main([])
+    monkeypatch.setenv("MANTIS_EXPOSURE", "demo")
+    monkeypatch.delenv("MANTIS_API_TOKEN", raising=False)
+    assert parse_args([]).host == "0.0.0.0"
+    assert parse_args([]).port == 8000
+    with TestClient(app) as client:
+        health = client.get("/health", headers={"Host": host})
+        assert health.status_code == 200
+        assert health.json()["exposure"] == "demo"
+        metrics = client.get(
+            "/api/metrics",
+            headers={
+                "Host": host,
+                "Origin": f"https://{host}",
+                "X-Forwarded-Proto": "http",
+            },
+        )
+        assert metrics.status_code == 200
+        hidden = client.get("/docs", headers={"Host": host})
+        assert hidden.status_code == 404
+        listed = client.get("/api/audits", headers={"Host": host, "Origin": f"https://{host}"})
+        assert listed.status_code == 401
+        other = client.get("/health", headers={"Host": "evil.example"})
+        assert other.status_code == 400
+
+
+def test_demo_runs_the_sample_without_publishing_stored_audits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The public desk can audit. It cannot list stored audits or call the job API."""
+    monkeypatch.setenv("MANTIS_EXPOSURE", "demo")
+    monkeypatch.delenv("MANTIS_API_TOKEN", raising=False)
+    monkeypatch.setenv("MANTIS_RETRIEVAL_STRATEGY", "lexical")
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    with TestClient(app) as client:
+        hidden = client.get("/docs")
+        assert hidden.status_code == 404
+        listed = client.get("/api/audits")
+        assert listed.status_code == 401
+        jobs = client.post("/api/jobs")
+        assert jobs.status_code == 401
+        assert client.get("/api/jobs/job_does_not_exist").status_code == 401
+        assert client.get("/api/jobs/job_does_not_exist/audit").status_code == 401
+        assert client.get("/uploads/invoice.pdf").status_code == 404
+        sample = client.post("/api/audit/sample")
+        assert sample.status_code == 201, sample.text
+        body = sample.json()
+        assert body["status"] == "completed"
+        assert body["execution_mode"] == "offline"
+        assert sample.headers["X-Mantis-Analysis"] == "offline"
+    monkeypatch.setenv("MANTIS_EXPOSURE", "local")
+
+
 def test_request_and_document_limits_stop_early(monkeypatch: pytest.MonkeyPatch) -> None:
     import fitz
 

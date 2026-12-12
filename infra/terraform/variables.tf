@@ -1,5 +1,23 @@
 variable "enable_resources" {
-  description = "Create Azure resources. Leave false. This file has not been applied."
+  description = "Create the consumption demo. Leave false until apply is approved."
+  type        = bool
+  default     = false
+}
+
+variable "enable_registry" {
+  description = "Create a Basic registry. It is a daily charge. Leave false."
+  type        = bool
+  default     = false
+}
+
+variable "enable_storage" {
+  description = "Create a storage account. The demo uses the container filesystem. Leave false."
+  type        = bool
+  default     = false
+}
+
+variable "enable_key_vault" {
+  description = "Create a Key Vault. The demo does not use an API token. Leave false."
   type        = bool
   default     = false
 }
@@ -42,7 +60,7 @@ variable "location" {
 variable "environment" {
   description = "Name segment such as dev or prod. This is not an Azure account."
   type        = string
-  default     = "dev"
+  default     = "v2"
 }
 
 variable "name_prefix" {
@@ -51,10 +69,29 @@ variable "name_prefix" {
   default     = "mantis"
 }
 
-variable "container_image" {
-  description = "Image reference. No image has been published from this repository."
+variable "container_digest" {
+  description = "Immutable GHCR manifest digest for ghcr.io/sai-nithin-battu/mantis. Not a tag."
   type        = string
-  default     = "mantis:unreleased"
+  default     = ""
+
+  validation {
+    condition = (
+      !var.enable_resources
+      || can(regex("^sha256:[0-9a-f]{64}$", var.container_digest))
+    )
+    error_message = "Set container_digest to the GHCR sha256 digest before enable_resources is true."
+  }
+}
+
+variable "budget_notification_email" {
+  description = "Address for the $10 budget mail. The mail does not stop spending."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.enable_resources || can(regex("@", var.budget_notification_email))
+    error_message = "Set budget_notification_email before enable_resources is true. The alert is not a spending cap."
+  }
 }
 
 variable "api_token_secret_id" {

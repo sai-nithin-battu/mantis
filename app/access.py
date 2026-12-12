@@ -46,10 +46,10 @@ class AccessConfigurationError(RuntimeError):
 
 
 def exposure() -> str:
-    """Return local or network. Any other value refuses to run."""
+    """Return local, demo, or network. Any other value refuses to run."""
     raw = (os.getenv("MANTIS_EXPOSURE") or "local").strip().lower()
-    if raw not in {"local", "network"}:
-        raise AccessConfigurationError("MANTIS_EXPOSURE must be local or network.")
+    if raw not in {"local", "demo", "network"}:
+        raise AccessConfigurationError("MANTIS_EXPOSURE must be local, demo, or network.")
     return raw
 
 
@@ -69,7 +69,13 @@ def token_is_acceptable(token: str) -> bool:
 
 
 def assert_configuration() -> None:
-    """Fail closed before serving when network mode is misconfigured."""
+    """Fail closed before serving when network mode or the desk cap is misconfigured."""
+    from app.database import desk_byte_cap
+
+    try:
+        desk_byte_cap()
+    except ValueError as exc:
+        raise AccessConfigurationError(str(exc)) from exc
     if exposure() != "network":
         return
     token = os.getenv("MANTIS_API_TOKEN") or ""
@@ -165,7 +171,7 @@ def https_is_required(*, scheme: str, hostname: str | None) -> bool:
     127.0.0.1, localhost, and the test client may use HTTP. A deployed name
     may not.
     """
-    if exposure() != "network":
+    if exposure() not in {"network", "demo"}:
         return False
     host = (hostname or "").lower()
     if host in _LOCAL_HOSTS:
@@ -214,6 +220,9 @@ def audit_budget_allows() -> bool:
     return True
 
 
+_DEMO_PUBLIC_API = frozenset({"/api/audit", "/api/audit/sample", "/api/metrics"})
+
+
 def path_requires_auth(path: str) -> bool:
     """Protected API routes. Health, the desk, and static files stay public."""
     if path in _PUBLIC_API or path in _DOC_PATHS:
@@ -221,9 +230,25 @@ def path_requires_auth(path: str) -> bool:
     return path.startswith(_PROTECTED_PREFIXES)
 
 
+def request_needs_token(path: str) -> bool:
+    """True when this path needs the shared secret.
+
+    Network mode protects every API path. Demo mode protects stored audits,
+    jobs, and any other API path. The synchronous audit routes and the
+    aggregate metrics stay open so the public desk can run without placing
+    the secret in the page.
+    """
+    mode = exposure()
+    if mode == "local" or not path_requires_auth(path):
+        return False
+    if mode == "demo" and path in _DEMO_PUBLIC_API:
+        return False
+    return mode in {"demo", "network"}
+
+
 def docs_are_hidden(path: str) -> bool:
-    """Network mode does not publish the generated API schema."""
-    return exposure() == "network" and path in _DOC_PATHS
+    """Network and demo modes do not publish the generated API schema."""
+    return exposure() in {"network", "demo"} and path in _DOC_PATHS
 
 
 def _host_only(value: str) -> str:
@@ -237,13 +262,48 @@ def _host_only(value: str) -> str:
     return text
 
 
+def on_render() -> bool:
+    """True when Render set ``RENDER=true``. Do not set this locally."""
+    return (os.getenv("RENDER") or "").strip().lower() == "true"
+
+
+def on_azure() -> bool:
+    """True when Azure Container Apps injected its hostname.
+
+    Do not set ``CONTAINER_APP_HOSTNAME`` on a laptop. The platform sets it.
+    A caller cannot change it by sending a header.
+    """
+    return bool((os.getenv("CONTAINER_APP_HOSTNAME") or "").strip())
+
+
+def platform_https() -> bool:
+    """True when the platform's own public URL is HTTPS.
+
+    The container still receives plain HTTP from the platform proxy. Render
+    uses ``RENDER_EXTERNAL_URL``. Azure Container Apps uses
+    ``CONTAINER_APP_HOSTNAME`` and terminates TLS at the ingress. A
+    caller-supplied ``X-Forwarded-Proto`` stays ignored unless
+    ``MANTIS_TRUSTED_PROXIES`` names the immediate peer.
+    """
+    if on_render():
+        return (os.getenv("RENDER_EXTERNAL_URL") or "").strip().lower().startswith("https://")
+    return on_azure()
+
+
 def allowed_hosts() -> set[str]:
     """Hosts this process will answer.
 
     Loopback and the test client are always included. Add public names with
-    ``MANTIS_ALLOWED_HOSTS``. A name that is not listed is rejected.
+    ``MANTIS_ALLOWED_HOSTS``. Render's own hostname is included when
+    ``RENDER_EXTERNAL_HOSTNAME`` is set. A name that is not listed is rejected.
     """
     hosts = set(_LOCAL_HOSTS)
+    render_host = _host_only(os.getenv("RENDER_EXTERNAL_HOSTNAME") or "")
+    if render_host:
+        hosts.add(render_host)
+    azure_host = _host_only(os.getenv("CONTAINER_APP_HOSTNAME") or "")
+    if azure_host:
+        hosts.add(azure_host)
     extra = os.getenv("MANTIS_ALLOWED_HOSTS") or ""
     for item in extra.split(","):
         host = _host_only(item)
@@ -291,6 +351,8 @@ def effective_transport(
         if forwarded_host:
             host = forwarded_host
             origin_netloc = forwarded_value
+    if platform_https() and seen_scheme == "http":
+        seen_scheme = "https"
     return seen_scheme, host, origin_netloc
 
 

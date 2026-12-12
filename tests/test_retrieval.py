@@ -53,6 +53,26 @@ def test_a_page_without_a_number_is_not_indexed(monkeypatch: pytest.MonkeyPatch)
     assert retrieve_policy_clauses("travel cap", scope) == []
 
 
+def test_lexical_indexing_does_not_load_embeddings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MANTIS_RETRIEVAL_STRATEGY", "lexical")
+    monkeypatch.delenv("PINECONE_API_KEY", raising=False)
+    reset_local_policy_index()
+
+    def _refuse(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("lexical indexing must not load FastEmbed")
+
+    monkeypatch.setattr("app.policy_index.embedding_model", _refuse)
+    scope = AuditScope(new_audit_id(), document_names=("policy.pdf",))
+    indexed = index_policy_pages(
+        "policy.pdf",
+        [_page("policy.pdf", "The contracted hourly rate is GBP 100 / hr.")],
+        scope,
+    )
+    assert indexed == 1
+    hits = retrieve_policy_clauses("contracted hourly rate GBP 100", scope)
+    assert hits and "GBP 100" in hits[0]["text"]
+
+
 def test_lexical_rank_prefers_the_labelled_clause() -> None:
     chunks = [
         {"clause_id": "travel", "text": "The cap on travel expenses is £800."},

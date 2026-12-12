@@ -17,6 +17,34 @@ from typing import Iterator, TypedDict
 from app.schemas import AuditResponse
 
 _DEFAULT_DB_PATH: Path = Path(__file__).resolve().parent.parent / "mantis_audits.db"
+# Public demo default. Local and network modes stay unbounded unless the
+# operator sets MANTIS_MAX_DESK_BYTES. 32 MiB is the desk file, not a disk.
+DEMO_DESK_CAP_BYTES = 32 * 1024 * 1024
+
+
+class DeskStorageLimit(RuntimeError):
+    """The desk file cannot keep this audit inside its byte cap."""
+
+
+def desk_byte_cap() -> int | None:
+    """Return the desk cap in bytes, or None when this process is unbounded.
+
+    An explicit ``MANTIS_MAX_DESK_BYTES`` applies in every exposure. Demo
+    mode uses 32 MiB when that variable is unset. A blank value is unset.
+    A non-numeric or non-positive value is a configuration error.
+    """
+    raw = (os.getenv("MANTIS_MAX_DESK_BYTES") or "").strip()
+    if raw:
+        try:
+            cap = int(raw)
+        except ValueError as exc:
+            raise ValueError("MANTIS_MAX_DESK_BYTES must be a positive number of bytes.") from exc
+        if cap < 1:
+            raise ValueError("MANTIS_MAX_DESK_BYTES must be a positive number of bytes.")
+        return cap
+    if (os.getenv("MANTIS_EXPOSURE") or "local").strip().lower() == "demo":
+        return DEMO_DESK_CAP_BYTES
+    return None
 
 
 def resolve_db_path() -> Path:
@@ -118,8 +146,49 @@ def _allow_missing_verification_rate(connection: sqlite3.Connection) -> None:
     connection.execute("DROP TABLE audits_rate_legacy")
 
 
+def _allocated_bytes(connection: sqlite3.Connection) -> int:
+    """Bytes SQLite has allocated, including free pages."""
+    page_size = int(connection.execute("PRAGMA page_size").fetchone()[0])
+    page_count = int(connection.execute("PRAGMA page_count").fetchone()[0])
+    return page_size * page_count
+
+
+def _enforce_desk_cap(keep_id: str, cap: int) -> None:
+    """Drop the oldest other rows until the file fits, then keep this audit.
+
+    SQLite does not return pages until VACUUM. One row that is still over
+    the cap after that is deleted and the save fails, so a single payload
+    cannot sit above the cap.
+    """
+    path = resolve_db_path()
+    connection = sqlite3.connect(path)
+    connection.isolation_level = None
+    try:
+        while _allocated_bytes(connection) > cap:
+            row = connection.execute(
+                """
+                SELECT audit_id FROM audits
+                WHERE audit_id != ?
+                ORDER BY created_at ASC, audit_id ASC
+                LIMIT 1
+                """,
+                (keep_id,),
+            ).fetchone()
+            if row is None:
+                connection.execute("DELETE FROM audits WHERE audit_id = ?", (keep_id,))
+                connection.execute("VACUUM")
+                raise DeskStorageLimit(
+                    "The desk database is over its byte cap. This audit was not stored."
+                )
+            connection.execute("DELETE FROM audits WHERE audit_id = ?", (row[0],))
+            connection.execute("VACUUM")
+    finally:
+        connection.close()
+
+
 def save_audit(audit: AuditResponse) -> None:
     """Insert or replace an audit, including its full JSON result."""
+    cap = desk_byte_cap()
     init_db()
     with get_connection() as connection:
         connection.execute(
@@ -157,6 +226,8 @@ def save_audit(audit: AuditResponse) -> None:
                 audit.created_at,
             ),
         )
+    if cap is not None:
+        _enforce_desk_cap(audit.audit_id, cap)
 
 
 def get_audit(audit_id: str) -> AuditResponse | None:

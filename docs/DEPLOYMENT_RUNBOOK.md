@@ -1,6 +1,13 @@
 # Deployment and maintenance
 
-Commands below are for a local machine. The image, Compose, local PostgreSQL 16, and Terraform validate were executed on the remote builder. GitHub Actions and Azure were not.
+Two profiles use the same image.
+
+| Profile | What runs | What stays out |
+| --- | --- | --- |
+| Public demo | One web process, SQLite, offline rules reviewer, lexical retrieval. Render free tier instructions are in [RENDER.md](RENDER.md). | PostgreSQL, the worker, n8n, Pinecone, and hosted inference. |
+| Engineering preview | Compose, one API, an optional worker, optional PostgreSQL 16, optional n8n, and a mounted FastEmbed cache. | A public Render disk. Nothing here provisions a paid database. |
+
+Commands below are for a local machine. The image, Compose, local PostgreSQL 16, and Terraform validate were executed on the remote builder. GitHub Actions and Azure were not. Render deploy logs for the failed attempts were not available in this repository.
 
 ## Local startup
 

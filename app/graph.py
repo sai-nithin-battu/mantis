@@ -698,9 +698,7 @@ def verify_discrepancies(
                 )
                 for item in calculation.inputs
             )
-            if evidence_ok and calculation.effect == "discrepancy":
-                impact_confirmed = True
-            else:
+            if not evidence_ok:
                 calculation = calculation.model_copy(
                     update={
                         "status": "review",
@@ -709,6 +707,8 @@ def verify_discrepancies(
                         "review_reason": "An input quote was not found on the named page.",
                     }
                 )
+            elif calculation.effect == "discrepancy":
+                impact_confirmed = True
         verified.append(
             discrepancy.model_copy(
                 update={

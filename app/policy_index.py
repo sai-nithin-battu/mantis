@@ -464,11 +464,21 @@ def index_policy_pages(doc_name: str, pages: list[dict[str, Any]], scope: AuditS
     if not documents:
         return 0
     _reject_oversized_embedding(documents)
+    chunks = _chunks_from_documents(documents, scope)
     with _lock:
-        _remember_lexical(scope, _chunks_from_documents(documents, scope))
+        _remember_lexical(scope, chunks)
     from app.observe import elapsed_ms, log_event, note_process
 
     started = time.perf_counter()
+    if retrieval_strategy() == "lexical":
+        log_event(
+            "indexing_completed",
+            stage="index",
+            outcome="ok",
+            duration_ms=elapsed_ms(started),
+            retrieval_backend="lexical",
+        )
+        return len(chunks)
     api_key = _pinecone_api_key()
     backend = "memory"
     if not api_key:

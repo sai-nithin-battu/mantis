@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 # 32 hex characters is 128 bits. 12 hex characters is the historical id length.
 _AUDIT_ID = re.compile(r"^aud_(?:[0-9a-f]{32}|[0-9a-f]{12})$")
-_PRINCIPALS = frozenset({"local", "shared-secret"})
+_PRINCIPALS = frozenset({"local", "demo", "shared-secret"})
 
 
 def new_audit_id() -> str:
@@ -37,7 +37,7 @@ class AuditScope:
 
     ``document_names`` are the files on this request. A clause whose file is
     not in that list is dropped when the list is non-empty. ``owner_principal``
-    is ``local`` until network mode exists. It does not identify a person.
+    is ``local``, ``demo``, or ``shared-secret``. It does not identify a person.
     """
 
     audit_id: str

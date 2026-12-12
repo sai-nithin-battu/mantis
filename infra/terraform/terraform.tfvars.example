@@ -1,10 +1,14 @@
-aws_region = "eu-west-2"
-bucket_name = "mantis-audit-documents-CHANGE-ME"
-container_image = "123456789012.dkr.ecr.eu-west-2.amazonaws.com/mantis:latest"
-ecr_repository_name = "mantis"
-vpc_id = "vpc-00000000000000000"
-subnet_ids = ["subnet-00000000000000000", "subnet-11111111111111111"]
-ingress_cidr_blocks = ["10.0.0.0/16"]
-assign_public_ip = false
-# groq_api_key_secret_arn = "arn:aws:secretsmanager:eu-west-2:123456789012:secret:mantis/groq"
-# pinecone_api_key_secret_arn = "arn:aws:secretsmanager:eu-west-2:123456789012:secret:mantis/pinecone"
+subscription_id = "00000000-0000-0000-0000-000000000000"
+enable_resources = false
+
+# Set these only for an approved plan. The digest comes from the publish job.
+# container_digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+# budget_notification_email = "you@example.com"
+
+# Leave these false. They create paid or unused services.
+enable_registry    = false
+enable_storage     = false
+enable_key_vault   = false
+enable_postgres    = false
+enable_worker      = false
+enable_monitoring  = false

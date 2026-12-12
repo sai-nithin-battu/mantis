@@ -1,5 +1,6 @@
-# Resolved by pip freeze inside the mantis:preview image (python:3.11-slim) on 7 December 2026.
-# requirements.txt remains the direct constraint file. This lock records that image, not a host upgrade.
+# Resolved by pip freeze inside the demo image (python:3.11-slim) on 12 December 2026.
+# requirements.txt remains the direct constraint file. orjson is not in this set.
+# langgraph-sdk 0.4.17 and langsmith 0.16.12 depend on meteorjson instead.
 aiohappyeyeballs==2.7.1
 aiohttp==3.14.5
 aiosignal==1.4.0
@@ -56,8 +57,8 @@ langchain-protocol==0.0.22
 langgraph==1.2.25
 langgraph-checkpoint==4.3.2
 langgraph-prebuilt==1.1.3
-langgraph-sdk==0.4.14
-langsmith==0.16.9
+langgraph-sdk==0.4.17
+langsmith==0.16.12
 llama-index-core==0.14.26
 llama-index-embeddings-fastembed==0.8.0
 llama-index-instrumentation==0.6.0
@@ -67,6 +68,7 @@ Mako==1.4.3
 MarkupSafe==3.0.4
 marshmallow==3.26.2
 mcp==1.30.0
+meteorjson==3.13.0
 mmh3==5.3.2
 multidict==7.2.1
 mypy_extensions==1.2.0
@@ -78,7 +80,6 @@ onnxruntime==1.32.0
 opentelemetry-api==1.46.1
 opentelemetry-sdk==1.46.1
 opentelemetry-semantic-conventions==0.67b1
-orjson==3.13.0
 ormsgpack==1.13.1
 packaging==26.4
 pillow==13.0.0

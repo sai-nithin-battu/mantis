@@ -4,6 +4,20 @@ Mantis is a local financial-audit desk. It reads synthetic contracts, invoices, 
 
 The published engineering preview is [v2.0.0-preview.2](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.2) on `main`. [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1) remains in place. This is not a production release and it has no enterprise deployment.
 
+Two profiles share this code. The public demo is one Render web service, SQLite, and the offline rules reviewer. The engineering preview keeps PostgreSQL, the worker, MCP, n8n, dense retrieval, and optional Groq. The steps for the free demo are in [docs/RENDER.md](docs/RENDER.md). Compose and the worker are unchanged.
+
+## Mantis V1.0 — Original release
+
+The recruiter demo is https://mantis-laoq.onrender.com/. The benchmarked release is tag `v1.0.0` at commit `d22cd4c`. The maintained source is branch `release/v1.0-render` at `cdf7588`. Do not retarget that Render service at `main` or at this branch.
+
+`BENCHMARKS.md` records the original V1 measurements and matches `v1.0.0`. Those figures are not V2 results. On 12 December 2026 the restored service completed its public sample with five verified findings, a citation verification rate of 1.0, and 1,761 ms latency. That is a live check of the maintained branch, not a new benchmark and not a V2 score. The maintained branch saves a rules review when the hosted model call fails. That fallback is not part of `v1.0.0`.
+
+## Mantis V2.0 — Engineering preview
+
+The published preview is [v2.0.0-preview.2](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.2). This deployment branch is `fix/v2-render-deployment`. There is no public V2 URL. A second free Render service would share the workspace's 750 free instance hours with the V1 demo, so it is not created from this branch. The prepared profile is `MANTIS_EXPOSURE=demo` in [render.yaml](render.yaml) and [docs/RENDER.md](docs/RENDER.md). An Azure Container Apps shape is described in [docs/AZURE.md](docs/AZURE.md). No Azure resource has been created.
+
+The preview adds Decimal totals, audit outcomes, a worker with idempotency and fencing, PostgreSQL migrations, MCP, n8n, evaluations, and optional Groq. Those stay in the local engineering profile. The first synthetic Groq pass accepted 7 of 7 cases on commit `ce5b9ba`. That is not a held-out score, and it does not replace `BENCHMARKS.md`.
+
 ## On this page
 
 - [What it does](#what-it-does)
@@ -60,13 +74,39 @@ flowchart TB
   worker --> orchestration
 ```
 
-The default path is local SQLite and the offline rules reviewer. PostgreSQL 16 was tested on this machine for the job store. pgvector still refuses to connect. Live Groq was not enabled. The Azure sketch validates as Terraform and was not applied.
+The default path is local SQLite and the offline rules reviewer. PostgreSQL 16 was tested on this machine for the job store. pgvector still refuses to connect. Live Groq was a first synthetic pass on commit `ce5b9ba`, recorded in the status table above. It is not a held-out evaluation, and the historical figures in `BENCHMARKS.md` belong to V1. The Azure sketch validates as Terraform and was not applied.
 
 | Mode | What actually runs |
 | --- | --- |
 | Offline rules reviewer | Default. `GROQ_API_KEY` is unset. Findings come from closed rules, not from a hosted model. |
 | Scripted model | Tests replace the chat model. This checks the pipeline. It is not a quality score. |
 | Live Groq | Off unless `MANTIS_LIVE_INFERENCE=1`, `MANTIS_PROVIDER=groq`, an allowlisted model, and `GROQ_API_KEY` are set. The image default leaves hosted inference off. |
+
+## Which profile is which
+
+| | V1.0 benchmarked release | V1.0 maintained demo | V2.0 public demo profile | V2.0 engineering preview |
+| --- | --- | --- | --- | --- |
+| Git ref | tag `v1.0.0` at `d22cd4c` | `release/v1.0-render` at `cdf7588` | `fix/v2-render-deployment` | same tree, Compose profiles |
+| Public URL | Historical source of the live site | https://mantis-laoq.onrender.com/ | Not created | Not created |
+| Reviewer | Rules, or Groq when a key is set | Rules, including after a hosted failure | Offline rules. `MANTIS_LIVE_INFERENCE=0` | Optional Groq behind the same flag |
+| Retrieval | Dense when the embedding cache is present | Same, with `HF_HUB_OFFLINE=1` in the image | Lexical. FastEmbed is not loaded | Lexical by default. Dense and hybrid stay available |
+| Storage | SQLite | SQLite on the free instance disk | SQLite, desk file capped at 32 MiB, disk ephemeral | SQLite or PostgreSQL, worker, Compose volume |
+| What stays out | | | PostgreSQL, worker, MCP, n8n, Pinecone, hosted inference | Nothing in this column is removed |
+
+V1 figures live only in `BENCHMARKS.md`. The evaluation numbers later on this page are V2 development scores. They are not substitutes for each other.
+
+## Public demo limitations
+
+The demo profile is one free web service. It is not the engineering preview with the network token removed.
+
+- `POST /api/audit` and `POST /api/audit/sample` are public. `GET /api/audits`, `POST /api/jobs`, and `/docs` stay closed.
+- The rate limit is 30 API calls a minute in one process unless `MANTIS_RATE_LIMIT_PER_MINUTE` is set. Two audits can run at once. A third receives HTTP 429.
+- Uploads are 8 PDFs, 8 MB each, 16 MB together, and each file must start with `%PDF`.
+- The desk file stops at 32 MiB. Older public rows are removed to make room. A single audit that cannot fit is not stored.
+- Queued PDFs are deleted when a job finishes or fails. The public routes do not use the job queue.
+- Logs replace `MANTIS_API_TOKEN`, `GROQ_API_KEY`, `PINECONE_API_KEY`, and bearer values with `[redacted]`. The page does not contain those values.
+- A hosted-model failure is an incomplete audit, not a clean confirmed result. The demo leaves hosted inference off, so this path is for the engineering profile.
+- Saved audits disappear when the free instance spins down, restarts, or redeploys. Retrieval for one audit does not read another audit's clauses. That is not a user account.
 
 ## Install and run
 
@@ -111,6 +151,22 @@ The live suite stays closed until a key is already in the environment. It does n
 ```bash
 MANTIS_LIVE_VALIDATION=1 PYTHONPATH=. python scripts/live_validation.py --live --confirm-free-tier
 ```
+
+The public demo profile on this machine, still bound to loopback:
+
+```bash
+export HF_HUB_OFFLINE=1
+export MANTIS_EXPOSURE=demo
+export MANTIS_BIND=127.0.0.1
+export MANTIS_RETRIEVAL_STRATEGY=lexical
+export MANTIS_LIVE_INFERENCE=0
+unset GROQ_API_KEY PINECONE_API_KEY
+python -m app.serve
+```
+
+`GET /health` then reports `"exposure":"demo"`. On Render the same profile binds `0.0.0.0` and uses Render's `PORT`. Do not set `RENDER=true` locally.
+
+The engineering preview on loopback:
 
 ```bash
 export HF_HUB_OFFLINE=1

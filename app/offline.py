@@ -295,6 +295,15 @@ def review_tagged_text(tagged: str) -> list[Discrepancy]:
                     "spending_limit",
                     [_input("expenditure", total), _input("limit", threshold)],
                 )
+                if calculation.status == "confirmed" and calculation.effect == "discrepancy":
+                    calculation = calculation.model_copy(
+                        update={
+                            "effect": "information",
+                            "review_reason": (
+                                "The amount above the approval threshold is not a confirmed loss."
+                            ),
+                        }
+                    )
                 findings.append(
                     Discrepancy(
                         category="policy_violation",
@@ -306,7 +315,7 @@ def review_tagged_text(tagged: str) -> list[Discrepancy]:
                         financial_impact=None,
                         citations=[_citation(total), _citation(threshold)],
                         calculation=calculation,
-                        impact_confirmed=calculation.effect == "discrepancy",
+                        impact_confirmed=False,
                     )
                 )
 
