@@ -341,6 +341,10 @@ def test_azure_container_apps_accepts_its_https_hostname(
         assert listed.status_code == 401
         other = client.get("/health", headers={"Host": "evil.example"})
         assert other.status_code == 400
+        probe = client.get("/health", headers={"Host": "10.0.0.12"})
+        assert probe.status_code == 200
+        probe_api = client.get("/api/metrics", headers={"Host": "10.0.0.12"})
+        assert probe_api.status_code == 400
 
 
 def test_demo_runs_the_sample_without_publishing_stored_audits(

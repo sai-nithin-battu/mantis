@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import os
 import threading
 import time
@@ -356,6 +357,19 @@ def effective_transport(
     return seen_scheme, host, origin_netloc
 
 
-def host_is_allowed(host: str) -> bool:
-    """True when this host is loopback, the test client, or explicitly allowed."""
-    return _host_only(host) in allowed_hosts()
+def host_is_allowed(host: str, *, path: str | None = None) -> bool:
+    """True when this host is loopback, the test client, or explicitly allowed.
+
+    Internal health probes may send a replica IP as Host. That is accepted
+    only for the public health paths.
+    """
+    name = _host_only(host)
+    if name in allowed_hosts():
+        return True
+    if path in _PUBLIC_API:
+        try:
+            ipaddress.ip_address(name)
+            return True
+        except ValueError:
+            return False
+    return False

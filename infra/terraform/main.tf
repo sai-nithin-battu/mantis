@@ -2,6 +2,7 @@
 # nothing until that variable is set. Registry, storage, Key Vault, PostgreSQL,
 # the worker, and monitoring stay off. Do not apply without approval.
 # State can contain resource ids. Do not commit state.
+# This sketch is not a working deployment.
 
 terraform {
   required_version = ">= 1.5.0"
@@ -135,16 +136,31 @@ resource "azurerm_container_app" "api" {
       cpu    = 0.5
       memory = "1Gi"
 
+      startup_probe {
+        transport               = "HTTP"
+        port                    = 8000
+        path                    = "/health"
+        interval_seconds        = 5
+        timeout                 = 3
+        failure_count_threshold = 10
+      }
+
       liveness_probe {
-        transport = "HTTP"
-        port      = 8000
-        path      = "/health"
+        transport               = "HTTP"
+        port                    = 8000
+        path                    = "/health"
+        interval_seconds        = 10
+        timeout                 = 3
+        failure_count_threshold = 3
       }
 
       readiness_probe {
-        transport = "HTTP"
-        port      = 8000
-        path      = "/health"
+        transport               = "HTTP"
+        port                    = 8000
+        path                    = "/health"
+        interval_seconds        = 10
+        timeout                 = 3
+        failure_count_threshold = 3
       }
 
       env {

@@ -161,7 +161,7 @@ async def _guard_requests(request: Request, call_next, path: str):  # type: igno
         peer=request.client.host if request.client is not None else None,
         headers=request.headers,
     )
-    if not host_is_allowed(host):
+    if not host_is_allowed(host, path=path):
         log_event("request_rejected", outcome="denied", error_category="configuration", stage="api")
         return JSONResponse(status_code=400, content={"detail": "This host is not allowed."})
     if https_is_required(scheme=scheme, hostname=host):
