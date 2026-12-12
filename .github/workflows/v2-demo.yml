@@ -227,42 +227,6 @@ jobs:
           test "$(docker exec mantis-v2-mounts id -g)" = "10001"
           docker stop mantis-v2-mounts
 
-      - name: Inspect SQLite linkage and runtime tools
-        run: |
-          docker run -d --name mantis-v2-inspect \
-            -p 18083:8000 \
-            -e MANTIS_EXPOSURE=demo \
-            -e MANTIS_BIND=0.0.0.0 \
-            -e MANTIS_PORT=8000 \
-            -e MANTIS_RETRIEVAL_STRATEGY=lexical \
-            -e MANTIS_LIVE_INFERENCE=0 \
-            -e HF_HUB_OFFLINE=1 \
-            --cap-drop ALL \
-            --security-opt no-new-privileges \
-            mantis:v2-demo
-          sh scripts/wait_container_health.sh mantis-v2-inspect http://127.0.0.1:18083/health
-          echo "inspect uid=$(docker exec mantis-v2-inspect id -u) gid=$(docker exec mantis-v2-inspect id -g)"
-          docker exec mantis-v2-inspect cat /proc/1/status | grep -E '^(Uid|Gid|CapInh|CapPrm|CapEff|CapBnd|NoNewPrivs):'
-          echo "---- pid 1 maps ----"
-          docker exec mantis-v2-inspect cat /proc/1/maps | grep -i sqlite || true
-          docker cp scripts/inspect_sqlite_runtime.py mantis-v2-inspect:/tmp/inspect_sqlite_runtime.py
-          docker exec mantis-v2-inspect python /tmp/inspect_sqlite_runtime.py
-          echo "---- package versions ----"
-          docker exec mantis-v2-inspect python -c "import os; print('dpkg-query', os.path.exists('/usr/bin/dpkg-query'))"
-          docker exec mantis-v2-inspect sh -c 'for pkg in libsqlite3-0 libacl1 perl-base libsystemd0 libudev1 mount util-linux ncurses-bin; do echo "$pkg"; done'
-          docker exec mantis-v2-inspect sh -c 'ls -l /usr/lib/*/libsqlite3.so* /lib/*/libsqlite3.so* 2>/dev/null || true'
-          echo "---- tools and modes ----"
-          docker exec mantis-v2-inspect sh -c 'ls -l /bin/mount /usr/bin/mount /bin/umount /usr/bin/nsenter /usr/bin/infocmp /usr/bin/perl /usr/bin/setfacl /usr/bin/getfacl /lib/systemd/systemd-homed /usr/lib/systemd/systemd-homed 2>&1 || true'
-          docker exec mantis-v2-inspect sh -c 'find / -xdev -perm -4000 -type f 2>/dev/null || true'
-          echo "---- archive tar module ----"
-          docker exec mantis-v2-inspect sh -c 'perl -MArchive::Tar -e "print qq(Archive::Tar=\$Archive::Tar::VERSION\n)" 2>&1 || true'
-          echo "---- application sqlite text ----"
-          docker exec mantis-v2-inspect sh -c 'grep -RInE "fts5|FTS5|changeset|load_extension|CREATE VIRTUAL|MATCH " /app --include="*.py" || true'
-          docker stop mantis-v2-inspect
-          echo "---- image user without CI capability flags ----"
-          docker run --rm --entrypoint python mantis:v2-demo -c "import os; print(os.getuid(), os.getgid())"
-          docker run --rm --entrypoint cat mantis:v2-demo /etc/os-release
-
       - name: Scan the tested image for vulnerabilities
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
         with:
