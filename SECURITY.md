@@ -24,3 +24,5 @@ On the offline sample, after the switch, `meteorjson.dumps` and `meteorjson.load
 ## Image packages
 
 The first Trivy scan of `mantis:v2-demo` reported nine high Debian findings, all with fixes: glibc `CVE-2026-136270`, OpenSSL `CVE-2026-107494` and `CVE-2026-124709`, and zstd `CVE-2026-124851`. The image now upgrades those packages before the application is installed. A repeat scan with unfixed issues ignored exited 0.
+
+The published digest `sha256:495c9b94a935e5e4ac24a5c5274a9a27905b8a811147b8ab6ac62b110f8dfd97` was reviewed on 12 December 2026. That scan reported 47 HIGH OS findings, no CRITICAL findings, and no HIGH or CRITICAL Python findings. The remaining findings are listed in `docs/CONTAINER_HARDENING.md`. Unfixed findings are not ignored. The public demo image starts as UID 10001.
