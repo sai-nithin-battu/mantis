@@ -1,7 +1,10 @@
-FROM python:3.11-slim
+# Pin the current Python 3.11 slim line. Digest is the multi-architecture
+# index for python:3.11.18-slim, resolved on 12 December 2026.
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
+    && apt-get autoremove -y --purge \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -12,13 +15,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MANTIS_DB_PATH=/data/desk.sqlite \
     MANTIS_DATABASE_URL=sqlite:////data/jobs.sqlite \
     MANTIS_JOB_DIR=/data/jobs \
-    MANTIS_MIGRATE_LOCK=/data/migrate.lock
+    MANTIS_MIGRATE_LOCK=/data/migrate.lock \
+    HOME=/home/mantis
 
 WORKDIR /app
 
-RUN useradd --create-home --shell /usr/sbin/nologin --uid 10001 mantis \
-    && mkdir -p /data/jobs /data/checkpoints /models \
-    && chown -R mantis:mantis /data /models
+RUN groupadd --gid 10001 mantis \
+    && useradd --create-home --shell /usr/sbin/nologin --uid 10001 --gid 10001 mantis \
+    && mkdir -p /data/jobs /data/checkpoints /models /tmp/fastembed-cache \
+    && chown -R 10001:10001 /data /models /tmp/fastembed-cache /home/mantis \
+    && chmod 750 /data /data/jobs /data/checkpoints /models
 
 COPY requirements.txt requirements.lock ./
 # The lock is the resolved set. requirements.txt stays the direct constraint file.
@@ -31,10 +37,13 @@ COPY sample_docs ./sample_docs
 COPY docker/entrypoint.sh /entrypoint.sh
 
 RUN chmod 755 /entrypoint.sh \
-    && chown -R mantis:mantis /app
+    && chown -R root:root /app /entrypoint.sh \
+    && chmod -R a-w /app \
+    && chmod -R a+rX /app \
+    && chmod 755 /entrypoint.sh
 
-# The entrypoint drops to mantis with runuser. Root is used only to prepare /data.
-USER root
+# Public demo starts as the unprivileged mantis user.
+USER 10001:10001
 
 EXPOSE 8000
 

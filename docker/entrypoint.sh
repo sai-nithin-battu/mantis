@@ -1,8 +1,8 @@
 #!/bin/sh
 # Start the API or the worker after one locked migration.
 # The image does not download embedding weights. Mount them at /models.
-# A root start exists only to make a fresh /data directory writable, then
-# the process continues as the mantis user.
+# Default startup is UID 10001. A root start still prepares /data, then
+# continues as the mantis user so an explicit root start keeps working.
 set -eu
 if [ "$(id -u)" = "0" ]; then
   mkdir -p /data/jobs /data/checkpoints
