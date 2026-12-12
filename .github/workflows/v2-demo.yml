@@ -148,6 +148,19 @@ jobs:
           docker image inspect mantis:v2-demo --format '{{.Id}} {{.Size}} {{.Os}}/{{.Architecture}} {{.Config.User}}'
           docker save --output mantis-v2-demo.tar mantis:v2-demo
 
+      - name: Verify mount and umount are not setuid or setgid
+        run: |
+          docker run --rm --entrypoint sh mantis:v2-demo -c '
+            set -eu
+            for path in /bin/mount /usr/bin/mount /bin/umount /usr/bin/umount; do
+              ls -l "$path"
+              test ! -u "$path"
+              test ! -g "$path"
+            done
+            test "$(id -u)" = "10001"
+            test "$(id -g)" = "10001"
+          '
+
       - name: Smoke test the Render demo container
         run: |
           docker run -d --name mantis-v2 \

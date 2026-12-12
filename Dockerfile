@@ -41,7 +41,12 @@ RUN chmod 755 /entrypoint.sh \
     && chown -R root:root /app /entrypoint.sh \
     && chmod -R a-w /app \
     && chmod -R a+rX /app \
-    && chmod 755 /entrypoint.sh
+    && chmod 755 /entrypoint.sh \
+    && chmod u-s,g-s /bin/mount /usr/bin/mount /bin/umount /usr/bin/umount \
+    && test ! -u /bin/mount && test ! -g /bin/mount \
+    && test ! -u /usr/bin/mount && test ! -g /usr/bin/mount \
+    && test ! -u /bin/umount && test ! -g /bin/umount \
+    && test ! -u /usr/bin/umount && test ! -g /usr/bin/umount
 
 # Public demo starts as the unprivileged mantis user.
 USER 10001:10001

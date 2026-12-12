@@ -8,6 +8,8 @@ Dates are in UTC.
 
 - Container startup failures in the V2 demo workflow print container state and logs, and the readiness check fails before the smoke test runs.
 - The non-root demo image keeps the process lock and in-flight index registry under `/data`, because `/app` is not writable by UID 10001.
+- The public demo image removes setuid and setgid bits from `mount` and `umount`.
+- The 47 documented HIGH CVE and package findings are accepted for the restricted public demo until 11 January 2027. New findings, CRITICAL findings, fixable HIGH findings, and secret findings remain blocked.
 
 ## 2.0.0-preview.2 - 2026-12-07
 

@@ -1,6 +1,6 @@
 # Container hardening for the restricted public demo
 
-Checked on 12 December 2026. This is an engineering assessment, not a security approval and not a deployment approval. Residual HIGH findings are not accepted here.
+Checked on 12 December 2026. The residual HIGH findings below remain present in the image. A time-limited acceptance for the restricted public demo is recorded in `security/residual-risk-approval.json`.
 
 ## Image
 
@@ -60,6 +60,22 @@ Packages: `libsystemd0`, `libudev1`, source `systemd`. Status: affected, unfixed
 
 Package: `perl-base`. Status: fix deferred on trixie. Debian postponed the fix as a minor issue. `Archive::Tar` can exhaust memory from a crafted tar header size. The demo accepts PDFs, not tar archives, and does not invoke that parser. `perl-base` is essential and was not removed. Residual risk remains if Perl later reads an attacker-controlled tar. Not accepted.
 
+## Residual risk decision
+
+On 12 December 2026 the project owner authorised time-limited acceptance of the 47 documented HIGH CVE and package pairs for the restricted Mantis V2 public demo only. Each approval expires on 11 January 2027. The accepted pairs are exactly those listed in `security/residual-risk-approval.json`.
+
+The acceptance covers the unfixed HIGH findings already reviewed for this demo image. It does not approve any new finding, any CRITICAL vulnerability, any HIGH finding that has a fixed version, or any secret finding. The publication gate still prints every HIGH and CRITICAL finding, including unfixed findings, and still blocks publication when those conditions fail.
+
+Scope of this decision:
+
+- The public demo process runs as UID 10001 and GID 10001.
+- The existing restricted demo configuration stays in place: demo exposure, lexical retrieval, hosted inference off, and offline embedding download.
+- The demo does not expose SQL, FTS5 queries, SQLite session operations, an interactive shell, or privileged functionality.
+- `mount` and `umount` in the public demo image have setuid and setgid bits removed.
+- The acceptance is not a production approval, not an Azure deployment, and not a change to evaluation metrics.
+
+The SQLite findings remain residual risk because the request process loads the Debian library. They are accepted only while the process does not open untrusted database files and does not run FTS5 or session operations. The mount findings are accepted only for this non-root HTTP demo, with setuid and setgid removed from `mount` and `umount`.
+
 ## Publication policy
 
-The image job prints every HIGH and CRITICAL finding, including unfixed findings, and fails when a CRITICAL finding, a secret finding, or a HIGH finding without an unexpired human approval remains. No approval file is present. Publication therefore stays blocked until a person records that approval. A passing functional test is not that approval.
+The image job prints every HIGH and CRITICAL finding, including unfixed findings, and fails when a CRITICAL finding, a secret finding, a HIGH finding with a fixed version, or a HIGH finding without an unexpired human approval remains. A passing functional test is not that approval.

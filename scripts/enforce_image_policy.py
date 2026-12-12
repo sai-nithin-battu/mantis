@@ -97,6 +97,9 @@ def main() -> int:
         if row["severity"] == "CRITICAL":
             blocked += 1
             continue
+        if row["fixed"]:
+            blocked += 1
+            continue
         expiry = approvals.get((row["id"], row["pkg"]))
         if expiry is None or expiry < today:
             blocked += 1
