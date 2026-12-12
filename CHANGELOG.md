@@ -4,6 +4,10 @@ All notable changes to Mantis are recorded here. The format follows Keep a Chang
 
 Dates are in UTC.
 
+## Unreleased
+
+- Container startup failures in the V2 demo workflow print container state and logs, and the readiness check fails before the smoke test runs.
+
 ## 2.0.0-preview.2 - 2026-12-07
 
 Published pre-release: [v2.0.0-preview.2](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.2). This is not an independent or held-out evaluation.

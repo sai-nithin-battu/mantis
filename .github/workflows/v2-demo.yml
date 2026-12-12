@@ -165,12 +165,7 @@ jobs:
             --cap-drop ALL \
             --security-opt no-new-privileges \
             mantis:v2-demo
-          for _ in $(seq 1 40); do
-            if curl -sf http://127.0.0.1:18080/health | grep -q '"exposure":"demo"'; then
-              break
-            fi
-            sleep 1
-          done
+          sh scripts/wait_container_health.sh mantis-v2 http://127.0.0.1:18080/health
           python scripts/v2_demo_smoke.py http://127.0.0.1:18080
           docker stop mantis-v2
 
@@ -195,12 +190,7 @@ jobs:
             --cap-drop ALL \
             --security-opt no-new-privileges \
             mantis:v2-demo
-          for _ in $(seq 1 40); do
-            if curl -sf -H 'Host: mantis-v2.example.uksouth.azurecontainerapps.io' http://127.0.0.1:18081/health | grep -q '"exposure":"demo"'; then
-              break
-            fi
-            sleep 1
-          done
+          sh scripts/wait_container_health.sh mantis-v2-azure http://127.0.0.1:18081/health -H 'Host: mantis-v2.example.uksouth.azurecontainerapps.io'
           python scripts/v2_azure_smoke.py http://127.0.0.1:18081 mantis-v2.example.uksouth.azurecontainerapps.io
           uid=$(docker exec mantis-v2-azure id -u)
           gid=$(docker exec mantis-v2-azure id -g)
@@ -230,12 +220,7 @@ jobs:
             --cap-drop ALL \
             --security-opt no-new-privileges \
             mantis:v2-demo
-          for _ in $(seq 1 40); do
-            if curl -sf http://127.0.0.1:18082/health | grep -q '"exposure":"demo"'; then
-              break
-            fi
-            sleep 1
-          done
+          sh scripts/wait_container_health.sh mantis-v2-mounts http://127.0.0.1:18082/health
           curl -sf http://127.0.0.1:18082/health
           docker exec mantis-v2-mounts id
           test "$(docker exec mantis-v2-mounts id -u)" = "10001"
