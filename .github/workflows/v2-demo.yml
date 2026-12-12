@@ -154,7 +154,7 @@ jobs:
           docker stop mantis-v2
 
       - name: Scan the image for vulnerabilities
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
         with:
           image-ref: mantis:v2-demo
           format: table
