@@ -2,11 +2,13 @@
 
 The live site is https://mantis-laoq.onrender.com/. On 12 December 2026 its health body was `{"status":"ok","service":"mantis"}`, which is the V1 probe. `POST /api/audit/sample` returned HTTP 500 `The audit failed before a result could be saved.` in about five seconds. Render's deploy log was not available. That body is raised only when the audit graph throws before a row is saved. The extractor does not catch a hosted-model error. A failure of that shape matches a Groq call that does not complete. It is not proof of the provider's exact status code.
 
-This branch starts at `d22cd4c` and does not move any tag. GitHub has no `v1.0.0` tag. `BENCHMARKS.md` is unchanged.
+Tag `v1.0.0` points at `d22cd4c`. That is the benchmarked release. This branch adds the maintenance patch on top and does not move `v1.0.0`, `v2.0.0-preview.1`, or `v2.0.0-preview.2`. `BENCHMARKS.md` is unchanged from `v1.0.0`.
+
+A hosted failure is retried with the rules reviewer only when the exception comes from the provider or the network and a Groq key is configured. A bug in the application is returned as a failed audit and is not saved as a rules review. With no key, the sample is the rules reviewer from the start. A missing FastEmbed cache does not stop that sample: indexing failures were already ignored, and the image sets `HF_HUB_OFFLINE=1`.
 
 ## What changed
 
-- If the hosted review throws, the same documents are reviewed again by the existing rules reviewer and the result is saved.
+- If a hosted provider or network error is raised while `GROQ_API_KEY` is set, the same documents are reviewed again by the existing rules reviewer and the result is saved. Other exceptions are not retried.
 - The response header `X-Mantis-Analysis` is `rules` for that saved review. The desk says the hosted call failed. A review with no key still uses `offline`.
 - If the rules reviewer also throws, the error names both exception classes and does not include the provider body.
 - The image reads `PORT` when Render sets it, and otherwise listens on `8000`. The bind stays `0.0.0.0`.

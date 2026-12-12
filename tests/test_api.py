@@ -154,14 +154,20 @@ def test_policy_index_retrieves_clauses_without_pinecone(
 
 
 def test_hosted_failure_saves_a_rules_review(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A dead hosted client must not discard the sample. The rules reviewer still saves it."""
+    """A provider failure must not discard the sample. The rules reviewer still saves it."""
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key-not-sent")
+
+    class _ProviderDown(Exception):
+        pass
+
+    _ProviderDown.__module__ = "groq"
 
     class _Down:
         offline = False
 
         def invoke(self, _messages: Any) -> Any:
-            raise RuntimeError("provider down")
+            raise _ProviderDown()
 
         def with_structured_output(self, _schema: Any) -> _Down:
             return self
@@ -178,6 +184,42 @@ def test_hosted_failure_saves_a_rules_review(client: TestClient, monkeypatch: py
     stored = client.get("/api/audits")
     assert stored.status_code == 200
     assert stored.json()[0]["audit_id"] == body["audit_id"]
+
+
+def test_application_errors_are_not_replaced_by_a_rules_review(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bug in the pipeline stays a failed audit. It is not saved as a rules review."""
+    monkeypatch.setenv("GROQ_API_KEY", "test-key-not-sent")
+
+    def _broken(_pages: object) -> object:
+        raise ValueError("verifier bug")
+
+    monkeypatch.setattr("app.main.run_audit_pipeline", _broken)
+    response = client.post("/api/audit/sample")
+    assert response.status_code == 500
+    assert response.json()["detail"] == (
+        "The audit failed before a result could be saved (ValueError)."
+    )
+    assert client.get("/api/audits").json() == []
+
+
+def test_sample_audit_works_without_an_embedding_cache(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The public sample does not need FastEmbed weights."""
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setenv("FASTEMBED_CACHE_PATH", "/tmp/mantis-missing-fastembed")
+    response = client.post("/api/audit/sample")
+    assert response.status_code == 201, response.text
+    assert response.headers["X-Mantis-Analysis"] == "offline"
+    body = response.json()
+    assert body["status"] == "completed"
+    assert body["citation_verification_rate"] == 1.0
+    assert body["discrepancies"]
+    assert all(item["verified"] for item in body["discrepancies"])
 
 
 def test_sample_audit_is_persisted_and_visible_in_metrics(client: TestClient) -> None:

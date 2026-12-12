@@ -1,6 +1,6 @@
 # Mantis
 
-This branch, `release/v1.0-render`, is the maintained public demo for https://mantis-laoq.onrender.com/. The benchmarked tree is commit `d22cd4c`. There is no `v1.0.0` tag in the GitHub repository. Do not move that commit. The engineering preview is `v2.0.0-preview.2` on `main`. Its metrics are not the figures in `BENCHMARKS.md`.
+This branch, `release/v1.0-render`, is the maintained public demo for https://mantis-laoq.onrender.com/. The benchmarked release is tag `v1.0.0` at commit `d22cd4c`. That tag is not this branch. `BENCHMARKS.md` matches `v1.0.0`. The engineering preview is `v2.0.0-preview.2` on `main`. Its metrics are not the figures in `BENCHMARKS.md`.
 
 Mantis is an enterprise desk that audits a contract, an invoice, and the policy that should govern both. It extracts the commercial terms, asks a model to find the mismatches, and then checks every citation against the source page in ordinary Python before a finding is marked verified.
 

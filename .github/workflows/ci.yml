@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, release/v1.0-render]
   pull_request:
     branches: [main]
 
@@ -26,3 +26,47 @@ jobs:
           GROQ_API_KEY: ""
           PINECONE_API_KEY: ""
         run: PYTHONPATH=. python -m pytest -v
+
+  image:
+    if: github.ref == 'refs/heads/release/v1.0-render'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+
+      - name: Build the maintenance image
+        run: docker build -t mantis-v1:maint .
+
+      - name: Smoke test health, sample, upload, and persistence
+        run: |
+          docker run -d --name mantis -p 8000:8000 -e PORT=8000 mantis-v1:maint
+          for _ in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:8000/health | grep -q '"status":"ok"'; then
+              break
+            fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8000/health | grep -q '"service":"mantis"'
+          curl -sf -D /tmp/sample.headers -o /tmp/sample.json -X POST http://127.0.0.1:8000/api/audit/sample
+          grep -i '^X-Mantis-Analysis: offline' /tmp/sample.headers
+          python - << 'PY'
+          import json
+          body = json.load(open("/tmp/sample.json"))
+          assert body["status"] == "completed", body
+          assert body["citation_verification_rate"] == 1.0
+          assert body["discrepancies"]
+          assert all(item["verified"] for item in body["discrepancies"])
+          PY
+          curl -sf -o /tmp/upload.json \
+            -F "files=@sample_docs/invoice_q3.pdf" \
+            -F "files=@sample_docs/vendor_contract.pdf" \
+            -F "files=@sample_docs/procurement_policy.pdf" \
+            http://127.0.0.1:8000/api/audit
+          python - << 'PY'
+          import json
+          body = json.load(open("/tmp/upload.json"))
+          assert body["status"] == "completed", body
+          assert body["citation_verification_rate"] == 1.0
+          PY
+          curl -sf http://127.0.0.1:8000/api/audits | python -c 'import json,sys; rows=json.load(sys.stdin); assert len(rows) >= 2'
+          docker stop mantis

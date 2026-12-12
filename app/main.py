@@ -171,16 +171,55 @@ async def _run_graph(pages: list[dict[str, Any]]) -> tuple[dict[str, Any], int]:
     return run.state, latency_ms
 
 
+_PROVIDER_PREFIXES = ("groq", "openai", "httpx", "httpcore", "langchain", "langgraph")
+
+
+def _is_hosted_provider_failure(exc: BaseException) -> bool:
+    """True only for a provider or transport failure while a hosted key is set.
+
+    A bug in the parser, verifier, or rules reviewer is not retried. Those
+    errors stay visible. The check looks at the exception type and its cause,
+    not at the message, because provider messages can echo document text.
+    """
+    if _analysis_mode() != "groq":
+        return False
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, (TimeoutError, ConnectionError, OSError)):
+            return True
+        module = type(current).__module__ or ""
+        if module.startswith(_PROVIDER_PREFIXES) or any(
+            module.startswith(prefix + ".") for prefix in _PROVIDER_PREFIXES
+        ):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
 async def _execute(pages: list[dict[str, Any]]) -> tuple[dict[str, Any], int, str]:
-    """Run the graph. A hosted failure is saved as a rules review, not an empty error.
+    """Run the graph. A hosted provider failure is saved as a rules review.
 
     The analysis label is ``groq`` or ``offline`` on the first successful pass,
     and ``rules`` when the hosted call failed and the rules reviewer completed.
+    Any other exception is returned as a failed audit and is not retried.
     """
     try:
         state, latency_ms = await _run_graph(pages)
         return state, latency_ms, _analysis_mode()
+    except HTTPException:
+        raise
     except Exception as first_error:
+        if not _is_hosted_provider_failure(first_error):
+            logger.warning("Audit failed (%s).", type(first_error).__name__)
+            raise HTTPException(
+                status_code=500,
+                detail=(
+                    "The audit failed before a result could be saved "
+                    f"({type(first_error).__name__})."
+                ),
+            ) from first_error
         logger.warning(
             "Hosted review failed (%s). The rules reviewer will run.",
             type(first_error).__name__,
