@@ -265,10 +265,12 @@
       head.append(titleBlock, badge);
       resultBody.append(head);
 
-      if (analysis === "offline") {
+      if (analysis === "offline" || analysis === "rules") {
         const note = document.createElement("p");
         note.className = "mt-4 rounded-xl border border-line bg-ink/40 px-4 py-3 text-sm text-mute";
-        note.textContent = "Rules-based review was used because GROQ_API_KEY is not set. Citations were still checked against the source pages. Add the key to run GPT-OSS 120B.";
+        note.textContent = analysis === "rules"
+          ? "The hosted model call failed, so this result is the rules reviewer. Citations were still checked against the source pages. This is not a live model review."
+          : "Rules-based review was used because GROQ_API_KEY is not set. Citations were still checked against the source pages. Add the key to run GPT-OSS 120B.";
         resultBody.append(note);
       }
 
@@ -444,7 +446,7 @@
         }
         const audit = await response.json();
         const analysis = response.headers.get("X-Mantis-Analysis");
-        if (analysis === "offline") {
+        if (analysis === "offline" || analysis === "rules") {
           modePill.textContent = "Rules-based review";
         } else if (analysis === "groq") {
           modePill.textContent = "GPT-OSS 120B";

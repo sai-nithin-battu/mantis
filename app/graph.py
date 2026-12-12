@@ -14,6 +14,7 @@ import json
 import os
 import re
 from collections.abc import AsyncIterator, Mapping
+from contextvars import ContextVar, Token
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -38,6 +39,34 @@ _MAX_TAGGED_CHARS = 48_000
 _SEVERITY_WEIGHTS: dict[str, int] = {"high": 40, "medium": 15, "low": 5}
 
 _WHITESPACE = re.compile(r"\s+")
+_rules_after_hosted_failure: ContextVar[bool] = ContextVar(
+    "rules_after_hosted_failure",
+    default=False,
+)
+
+
+def rules_after_hosted_failure() -> bool:
+    """True while this request is repeating the audit with the rules reviewer."""
+    return _rules_after_hosted_failure.get()
+
+
+def begin_rules_after_hosted_failure() -> Token[bool]:
+    """Mark this task so the next model call uses the rules reviewer."""
+    return _rules_after_hosted_failure.set(True)
+
+
+def end_rules_after_hosted_failure(token: Token[bool]) -> None:
+    """Clear the rules-review marker for this task."""
+    _rules_after_hosted_failure.reset(token)
+
+
+def model_for_review() -> Any:
+    """Return the hosted client, or the rules reviewer when this request already failed."""
+    if rules_after_hosted_failure():
+        from app.offline import OfflineReviewer
+
+        return OfflineReviewer()
+    return get_chat_model()
 _JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 
 _CATEGORY_ALIASES: dict[str, str] = {
@@ -481,7 +510,7 @@ def extractor_node(state: AuditState) -> dict[str, Any]:
     from app.security import scan_pages, wrap_untrusted_document
 
     alerts = scan_pages(pages)
-    model = get_chat_model()
+    model = model_for_review()
     response = model.invoke(
         [
             SystemMessage(content=_EXTRACTOR_SYSTEM),
@@ -496,7 +525,9 @@ def extractor_node(state: AuditState) -> dict[str, Any]:
         note += f" {indexed_note}"
     if alerts:
         note += f" Security: {len(alerts)} instruction-override pattern(s) were found and logged."
-    if getattr(model, "offline", False):
+    if getattr(model, "offline", False) and rules_after_hosted_failure():
+        note += " Rules-based review was used because the hosted model call failed."
+    elif getattr(model, "offline", False):
         note += " Rules-based review was used because GROQ_API_KEY is not set."
     elif getattr(model, "used_fallback", False):
         note += f" The request used {model.active_model} after the primary model failed."
@@ -607,7 +638,7 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
             ),
         }
 
-    llm = get_chat_model()
+    llm = model_for_review()
     query = "\n".join(
         part
         for part in (
@@ -631,7 +662,9 @@ def auditor_node(state: AuditState) -> dict[str, Any]:
         )
         if policy_clauses:
             auditor_note += f" Retrieved {len(policy_clauses)} policy clause(s)."
-        if getattr(llm, "offline", False):
+        if getattr(llm, "offline", False) and rules_after_hosted_failure():
+            auditor_note += " Rules-based review was used because the hosted model call failed."
+        elif getattr(llm, "offline", False):
             auditor_note += " Rules-based review was used because GROQ_API_KEY is not set."
         elif getattr(llm, "used_fallback", False):
             auditor_note += f" The request used {llm.active_model} after the primary model failed."

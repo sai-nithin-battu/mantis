@@ -153,6 +153,33 @@ def test_policy_index_retrieves_clauses_without_pinecone(
     assert "2%" in clauses[0]["text"]
 
 
+def test_hosted_failure_saves_a_rules_review(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dead hosted client must not discard the sample. The rules reviewer still saves it."""
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+
+    class _Down:
+        offline = False
+
+        def invoke(self, _messages: Any) -> Any:
+            raise RuntimeError("provider down")
+
+        def with_structured_output(self, _schema: Any) -> _Down:
+            return self
+
+    with patch("app.graph.get_chat_model", return_value=_Down()):
+        response = client.post("/api/audit/sample")
+
+    assert response.status_code == 201, response.text
+    assert response.headers["X-Mantis-Analysis"] == "rules"
+    body = response.json()
+    assert body["status"] == "completed"
+    assert body["documents_analysed"]
+    assert isinstance(body["citation_verification_rate"], float)
+    stored = client.get("/api/audits")
+    assert stored.status_code == 200
+    assert stored.json()[0]["audit_id"] == body["audit_id"]
+
+
 def test_sample_audit_is_persisted_and_visible_in_metrics(client: TestClient) -> None:
     with patch("app.graph.get_chat_model", return_value=_FakeGroq()):
         response = client.post("/api/audit/sample")

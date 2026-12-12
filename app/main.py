@@ -22,7 +22,13 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.database import get_metrics, init_db, list_audits, save_audit
-from app.graph import citation_is_supported, load_project_env, run_audit_pipeline
+from app.graph import (
+    begin_rules_after_hosted_failure,
+    citation_is_supported,
+    end_rules_after_hosted_failure,
+    load_project_env,
+    run_audit_pipeline,
+)
 from app.logging_config import configure_logging
 from app.parser import extract_pages_from_pdf
 from app.schemas import AuditResponse, Discrepancy
@@ -153,8 +159,8 @@ def _extract_documents(documents: list[tuple[str, bytes]]) -> list[dict[str, Any
     return pages
 
 
-async def _execute(pages: list[dict[str, Any]]) -> tuple[dict[str, Any], int]:
-    """Run the compiled graph and return its state with the elapsed milliseconds."""
+async def _run_graph(pages: list[dict[str, Any]]) -> tuple[dict[str, Any], int]:
+    """Run the compiled graph once and return its state with the elapsed milliseconds."""
     started = time.perf_counter()
     run = run_audit_pipeline(pages)
     async for _event in run:
@@ -165,7 +171,38 @@ async def _execute(pages: list[dict[str, Any]]) -> tuple[dict[str, Any], int]:
     return run.state, latency_ms
 
 
-async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
+async def _execute(pages: list[dict[str, Any]]) -> tuple[dict[str, Any], int, str]:
+    """Run the graph. A hosted failure is saved as a rules review, not an empty error.
+
+    The analysis label is ``groq`` or ``offline`` on the first successful pass,
+    and ``rules`` when the hosted call failed and the rules reviewer completed.
+    """
+    try:
+        state, latency_ms = await _run_graph(pages)
+        return state, latency_ms, _analysis_mode()
+    except Exception as first_error:
+        logger.warning(
+            "Hosted review failed (%s). The rules reviewer will run.",
+            type(first_error).__name__,
+        )
+        token = begin_rules_after_hosted_failure()
+        try:
+            state, latency_ms = await _run_graph(pages)
+        except Exception as second_error:
+            raise HTTPException(
+                status_code=500,
+                detail=(
+                    "The audit failed before a result could be saved. "
+                    f"The hosted review failed ({type(first_error).__name__}) "
+                    f"and the rules reviewer also failed ({type(second_error).__name__})."
+                ),
+            ) from second_error
+        finally:
+            end_rules_after_hosted_failure(token)
+        return state, latency_ms, "rules"
+
+
+async def _audit_documents(documents: list[tuple[str, bytes]]) -> tuple[AuditResponse, str]:
     """Parse, review, and persist one audit under a concurrency cap."""
     try:
         await asyncio.wait_for(_AUDIT_SLOTS.acquire(), timeout=0.05)
@@ -177,17 +214,9 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
     try:
         pages = _extract_documents(documents)
         try:
-            state, latency_ms = await _execute(pages)
-        except RuntimeError as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
+            state, latency_ms, analysis = await _execute(pages)
         except HTTPException:
             raise
-        except Exception as exc:
-            logger.exception("Audit pipeline failed")
-            raise HTTPException(
-                status_code=500,
-                detail="The audit failed before a result could be saved.",
-            ) from exc
 
         discrepancies = list(state.get("verified_discrepancies", []))
         created_at = (
@@ -208,7 +237,7 @@ async def _audit_documents(documents: list[tuple[str, bytes]]) -> AuditResponse:
             created_at=created_at,
         )
         save_audit(audit)
-        return audit
+        return audit, analysis
     finally:
         _AUDIT_SLOTS.release()
 
@@ -239,16 +268,18 @@ async def create_audit(
     files: list[UploadFile] = File(...),
 ) -> AuditResponse:
     """Audit one or more uploaded PDFs and store the result."""
-    response.headers["X-Mantis-Analysis"] = _analysis_mode()
     documents = await _read_uploads(files)
-    return await _audit_documents(documents)
+    audit, analysis = await _audit_documents(documents)
+    response.headers["X-Mantis-Analysis"] = analysis
+    return audit
 
 
 @app.post("/api/audit/sample", status_code=201)
 async def create_sample_audit(response: Response) -> AuditResponse:
     """Audit the bundled contract, invoice, and procurement policy."""
-    response.headers["X-Mantis-Analysis"] = _analysis_mode()
-    return await _audit_documents(_read_samples())
+    audit, analysis = await _audit_documents(_read_samples())
+    response.headers["X-Mantis-Analysis"] = analysis
+    return audit
 
 
 @app.get("/api/audits")
