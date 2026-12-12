@@ -200,23 +200,14 @@ jobs:
         run: |
           echo "ghcr.io/sai-nithin-battu/mantis@${{ steps.push.outputs.digest }}" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Make the package public
+      - name: Verify anonymous image access
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
         run: |
-          body=$(curl -sS -X PUT \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            https://api.github.com/user/packages/container/mantis/visibility \
-            -d '{"visibility":"public"}' \
-            -w '\n%{http_code}')
-          code=$(printf '%s\n' "$body" | tail -n 1)
-          if [ "$code" != "204" ] && [ "$code" != "200" ]; then
-            echo "The image was pushed. The workflow token could not set it to public (HTTP ${code})."
-            echo "On GitHub, open the package ghcr.io/sai-nithin-battu/mantis and set its visibility to Public."
-            echo "Do not add a personal access token to this workflow."
-            printf '%s\n' "$body" | head -n -1
-            exit 1
-          fi
-          echo "Package visibility is public."
+          TOKEN=$(curl -fsS 'https://ghcr.io/token?service=ghcr.io&scope=repository:sai-nithin-battu/mantis:pull' | jq -er '.token')
+          curl -fsS --retry 3 \
+            -H "Authorization: Bearer ${TOKEN}" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json" \
+            "https://ghcr.io/v2/sai-nithin-battu/mantis/manifests/${IMAGE_DIGEST}" \
+            -o /dev/null
+          echo "Published image is publicly accessible."
