@@ -1,5 +1,51 @@
 # Release readiness
 
+## 13 December 2026 stabilisation
+
+V2.0 development is frozen as a restricted public demo. This is not enterprise production readiness.
+
+Public URL: https://mantis-v2.nicesea-55858031.germanywestcentral.azurecontainerapps.io
+
+Deployed image: `ghcr.io/sai-nithin-battu/mantis@sha256:dfc88cdc5ce1faff15c92ae89f26d116f1cc8d5f85fea1cb07d199c2e63145cc`
+
+That digest was published by GitHub Actions run 49043399857 from commit `0cb7d64dc4374989f58be52b08295c1a2b631e07`. The Container App image matches that digest.
+
+`BENCHMARKS.md` was not edited. Tags `v1.0.0`, `v2.0.0-preview.1`, and `v2.0.0-preview.2` were not moved. `main` remains `5e54d25dcb3b09ff1f472b25ac940f429e1a9444`. The evaluation holdout was not scored. The V1 service at https://mantis-laoq.onrender.com/health returned HTTP 200 during this pass.
+
+| Check | Result |
+| --- | --- |
+| Local `pytest -m "not embedding and not external"` | 225 passed, 3 skipped, 26 deselected, 5 warnings, 6.22s |
+| Local label, desk-cap, and smoke-design tests | 12 passed, 2.55s |
+| Local `python -m app.model_cache` | Exit 2. FastEmbed cache absent. Embedding tests were not executed. This is not a pass. |
+| Local `python -m evaluations.gates` | Exit 0. Non-blocking `no_cross_audit_leakage` reported `INTEGRATION PREREQUISITE UNAVAILABLE`. |
+| Local secret scan | Passed for 390 tracked files |
+| Local `python -m app.release_check` | Deployment files passed static checks after the Terraform comment kept the required phrase `not a working deployment`. The first check after the documentation edit failed because that phrase had been removed. |
+| Local `pip-audit -r requirements.lock` | No known vulnerabilities found |
+| GitHub Actions run 49043399857 | Success. Offline tests: 225 passed, 3 skipped, 26 deselected, 10.45s. Secret scan passed for 390 tracked files. Embedding tests were not executed: `INTEGRATION PREREQUISITE UNAVAILABLE`. PostgreSQL: 1 passed, 1 deselected. Render smoke: `v2 demo smoke passed`. Azure-simulated smoke: `v2 azure smoke passed`. Container secret findings: 0. 47 HIGH findings remain, each with an unexpired approval. |
+| Local 32 MiB desk cap | Demo cap 33554432 bytes. After one 6 MiB-padding audit the file was 12607488 bytes. After the second it was 25202688 bytes and the oldest remained. After the third it was 25202688 bytes and the oldest was absent. Later saves stayed at 25202688 bytes. One audit larger than the cap raised `DeskStorageLimit`, was not stored, and left a 12288-byte file. The persistence path returns HTTP 429 for that rejection. The public deployment was not filled. |
+| Public demo smoke | `scripts/v2_demo_smoke.py` printed `v2 demo smoke passed`. |
+| Public HTTPS smoke | The first attempt, immediately after the demo smoke, stopped because the forwarded-header check received HTTP 429. The next attempt reached the rate-limit loop and failed with `Connection reset by peer`. After the rate-limit window, `scripts/v2_azure_public_smoke.py` printed `v2 azure public smoke passed`. |
+| Local proxy script against the public URL | Refused, and named `scripts/v2_azure_public_smoke.py`. |
+| Browser sample audit | Completed. £4500.00 and £1800.00 were shown as confirmed discrepancies. £7900.00 was shown as `Approval threshold exceedance: £7900.00. This is a spending-limit exception, not a confirmed financial loss.` The rendered page did not contain `Calculated VAT`. The confirmed total stayed withheld. |
+| Terraform | State hostname, Germany West Central, Consumption, minimum replicas 0, maximum replicas 1, and the corrected digest match the deployed app. Azure reports `minReplicas` as null. A later plan still proposes ingress `traffic_weight` and probe `transport = "HTTP"`: 0 to add, 1 to change, 0 to destroy. |
+| Scale to zero | At 00:23:43 UTC on 13 December 2026 the corrected revision reported 0 replicas and `ScaledToZero`. |
+| Budget | `mantis-v2-10` reported current spend £0.00. The student spending limit remained On. |
+
+The three local skips are PostgreSQL tests without `MANTIS_POSTGRES_TEST_URL`. GitHub Actions ran the PostgreSQL job separately.
+
+| Severity | Item | Status |
+| --- | --- | --- |
+| High | Approval-threshold amount labelled as calculated VAT | Fixed. The amount remains a spending-limit exception, not a confirmed loss. |
+| High | Unsigned `v2-eval-0` labels and an unexecuted holdout | Open. Do not tune on that split. |
+| High | Injection defence is a fixed phrase list | Open. A confirmed loss still needs a closed rule and a quote on the page. |
+| High | 47 unfixed HIGH image findings | Accepted only for this restricted public demo until 11 January 2027. |
+| Medium | Embedding tests not executed without a local cache | Open. The skip is not a pass. |
+| Medium | One demo database is not tenant isolation | Open by design. |
+| Medium | Terraform plan drift for traffic weight and probe transport | Open. Hostname and digest match the deployment. |
+| Low | Budget alert does not stop spending | Open. The spending limit remains On. |
+
+A confirmed loss requires a closed rule, a Decimal calculation, and a quote on the named page. Retrieval is scoped to one audit id. The public demo is offline and lexical. Historical V1 numbers stay in `BENCHMARKS.md`.
+
 ## 12 December 2026 audit
 
 This pass reviewed the local branch `fix/v2-render-deployment` after `adbba99`. GitHub Actions did not run. Docker is not installed here, so the image was not rebuilt. Azure was not provisioned. `BENCHMARKS.md` was not edited. Additional cloud spend was $0.

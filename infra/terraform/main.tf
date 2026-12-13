@@ -2,7 +2,9 @@
 # nothing until that variable is set. Registry, storage, Key Vault, PostgreSQL,
 # the worker, and monitoring stay off. Do not apply without approval.
 # State can contain resource ids. Do not commit state.
-# This sketch is not a working deployment.
+# The restricted public demo uses this configuration when enable_resources is true.
+# Optional paid extras stay off. This sketch is not a working deployment of those extras,
+# and it is not an enterprise production deployment.
 
 terraform {
   required_version = ">= 1.5.0"

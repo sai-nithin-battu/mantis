@@ -1,6 +1,6 @@
 # Azure deployment option
 
-The desk runs on one machine with SQLite and does not need Azure. This page is a design for a later deployment. Terraform validate passed. No resource was created and `apply` was not run. Local PostgreSQL 16 was tested for the job store and is not Azure Database for PostgreSQL.
+The desk runs on one machine with SQLite. The restricted public demo is deployed separately on Azure Container Apps. The live shape, digest, and checks are in [AZURE.md](AZURE.md). This page remains the earlier private design. That private design was not applied: ingress on the live demo is external HTTPS, and there is no registry, storage account, or Key Vault. Local PostgreSQL 16 was tested for the job store and is not Azure Database for PostgreSQL.
 
 ## What would be required
 

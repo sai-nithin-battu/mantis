@@ -4,7 +4,7 @@ Mantis is a local financial-audit desk. It reads synthetic contracts, invoices, 
 
 The published engineering preview is [v2.0.0-preview.2](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.2) on `main`. [v2.0.0-preview.1](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.1) remains in place. This is not a production release and it has no enterprise deployment.
 
-Two profiles share this code. The public demo is one Render web service, SQLite, and the offline rules reviewer. The engineering preview keeps PostgreSQL, the worker, MCP, n8n, dense retrieval, and optional Groq. The steps for the free demo are in [docs/RENDER.md](docs/RENDER.md). Compose and the worker are unchanged.
+Two profiles share this code. The public demo is one web process, SQLite, and the offline rules reviewer. The restricted V2 demo is deployed on Azure Container Apps. The engineering preview keeps PostgreSQL, the worker, MCP, n8n, dense retrieval, and optional Groq. The steps for the free Render demo are in [docs/RENDER.md](docs/RENDER.md). Compose and the worker are unchanged.
 
 ## Mantis V1.0 — Original release
 
@@ -14,7 +14,7 @@ The recruiter demo is https://mantis-laoq.onrender.com/. The benchmarked release
 
 ## Mantis V2.0 — Engineering preview
 
-The published preview is [v2.0.0-preview.2](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.2). This deployment branch is `fix/v2-render-deployment`. There is no public V2 URL. A second free Render service would share the workspace's 750 free instance hours with the V1 demo, so it is not created from this branch. The prepared profile is `MANTIS_EXPOSURE=demo` in [render.yaml](render.yaml) and [docs/RENDER.md](docs/RENDER.md). An Azure Container Apps shape is described in [docs/AZURE.md](docs/AZURE.md). No Azure resource has been created.
+The published preview is [v2.0.0-preview.2](https://github.com/sai-nithin-battu/mantis/releases/tag/v2.0.0-preview.2). This deployment branch is `fix/v2-render-deployment`. The restricted public demo is at https://mantis-v2.nicesea-55858031.germanywestcentral.azurecontainerapps.io. It runs the offline rules reviewer with `MANTIS_EXPOSURE=demo`, lexical retrieval, and hosted inference off. A second free Render service was not created, because it would share the workspace's 750 free instance hours with the V1 demo. The Render profile remains in [render.yaml](render.yaml) and [docs/RENDER.md](docs/RENDER.md). The Azure deployment is described in [docs/AZURE.md](docs/AZURE.md). V2.0 development on this branch is frozen after the release stabilisation recorded in [docs/RELEASE_READINESS.md](docs/RELEASE_READINESS.md). This is a restricted public demo, not an enterprise production service.
 
 The preview adds Decimal totals, audit outcomes, a worker with idempotency and fencing, PostgreSQL migrations, MCP, n8n, evaluations, and optional Groq. Those stay in the local engineering profile. The first synthetic Groq pass accepted 7 of 7 cases on commit `ce5b9ba`. That is not a held-out score, and it does not replace `BENCHMARKS.md`.
 
@@ -54,12 +54,12 @@ Mantis parses the PDFs, retrieves the policy clauses that belong to that audit, 
 | JSON logs and in-memory traces, with no collector by default | Implemented |
 | Offline rules reviewer | Implemented. This is the default. |
 | BM25, reciprocal-rank fusion, and a small overlap rerank | Implemented, and not the default |
-| Container image `mantis:preview` and Compose with one API and one worker | Locally tested. The image was not published. |
+| Container image `mantis:preview` and Compose with one API and one worker | Locally tested. The public demo image is published separately by digest. |
 | PostgreSQL 16 as the job store, including backup restore | Locally tested. SQLite remains the default. |
 | n8n 1.76.1 synthetic audit on the Compose network | Locally tested. It does not send email or move money. |
 | Live Groq (`openai/gpt-oss-120b`, fallback `openai/gpt-oss-20b`) | First pass on commit `ce5b9ba`, 7 December 2026: 7 of 7 synthetic cases accepted. Strict JSON schema. Conflicting rates published `financial_total_status=review`. Not a held-out evaluation. |
 | Pinecone, pgvector, and Ollama | Not validated. pgvector refuses to connect. |
-| Azure | Not validated. Terraform validate passed. Nothing was applied, and there is no blob-storage adapter. |
+| Azure restricted public demo | Deployed on Container Apps in Germany West Central. There is no blob-storage adapter. This is not an enterprise production deployment. |
 
 ## Architecture
 
@@ -74,7 +74,7 @@ flowchart TB
   worker --> orchestration
 ```
 
-The default path is local SQLite and the offline rules reviewer. PostgreSQL 16 was tested on this machine for the job store. pgvector still refuses to connect. Live Groq was a first synthetic pass on commit `ce5b9ba`, recorded in the status table above. It is not a held-out evaluation, and the historical figures in `BENCHMARKS.md` belong to V1. The Azure sketch validates as Terraform and was not applied.
+The default path is local SQLite and the offline rules reviewer. PostgreSQL 16 was tested on this machine for the job store. pgvector still refuses to connect. Live Groq was a first synthetic pass on commit `ce5b9ba`, recorded in the status table above. It is not a held-out evaluation, and the historical figures in `BENCHMARKS.md` belong to V1. The restricted public demo runs that offline path on Azure Container Apps.
 
 | Mode | What actually runs |
 | --- | --- |
@@ -87,7 +87,7 @@ The default path is local SQLite and the offline rules reviewer. PostgreSQL 16 w
 | | V1.0 benchmarked release | V1.0 maintained demo | V2.0 public demo profile | V2.0 engineering preview |
 | --- | --- | --- | --- | --- |
 | Git ref | tag `v1.0.0` at `d22cd4c` | `release/v1.0-render` at `cdf7588` | `fix/v2-render-deployment` | same tree, Compose profiles |
-| Public URL | Historical source of the live site | https://mantis-laoq.onrender.com/ | Not created | Not created |
+| Public URL | Historical source of the live site | https://mantis-laoq.onrender.com/ | https://mantis-v2.nicesea-55858031.germanywestcentral.azurecontainerapps.io | Not created |
 | Reviewer | Rules, or Groq when a key is set | Rules, including after a hosted failure | Offline rules. `MANTIS_LIVE_INFERENCE=0` | Optional Groq behind the same flag |
 | Retrieval | Dense when the embedding cache is present | Same, with `HF_HUB_OFFLINE=1` in the image | Lexical. FastEmbed is not loaded | Lexical by default. Dense and hybrid stay available |
 | Storage | SQLite | SQLite on the free instance disk | SQLite, desk file capped at 32 MiB, disk ephemeral | SQLite or PostgreSQL, worker, Compose volume |
@@ -250,7 +250,7 @@ The shared-secret mode is not tenant isolation, not enterprise identity, and not
 
 PostgreSQL 16 Alpine ran in Docker on loopback. Alembic, idempotency, claims, fencing, a £200.00 `Numeric` value, and `pg_dump` / `pg_restore` passed. pgvector was not enabled. `connect` still raises `PgVectorUntested`.
 
-`infra/terraform` passed `terraform fmt -check`, `init -backend=false`, and `validate` with Terraform 1.9.8 and azurerm 3.117.1. No Azure login and no apply. The application has no blob-storage adapter, so this is not a cloud deployment.
+`infra/terraform` was applied for the restricted public demo. The live URL, digest, and checks are in [docs/AZURE.md](docs/AZURE.md). The application has no blob-storage adapter. Registry, storage, Key Vault, PostgreSQL, the worker, and monitoring were not created.
 
 n8n 1.76.1, on the same Compose network, submitted the synthetic invoice and policy as multipart field `files`. The run completed a verified £200.00 discrepancy, repeated the same job for the same idempotency key, recorded human review for an unmatched policy, and recorded a failed job for a corrupt PDF. The token stayed in the environment. No email was sent.
 
@@ -263,9 +263,9 @@ n8n 1.76.1, on the same Compose network, submitted the synthetic invoice and pol
 - Closed rules do not cover every genuine discrepancy a person might label.
 - GitHub Actions run [47737939299](https://github.com/sai-nithin-battu/mantis/actions/runs/47737939299) on `main` passed. Offline tests were 180 passed, 3 skipped, and 26 deselected on Python 3.11 and 3.12. Embedding tests were not executed: `INTEGRATION PREREQUISITE UNAVAILABLE`. Regression gates ran on 3.11 and were skipped on 3.12. The image was built and was not published.
 - n8n ran locally against the Compose API. It does not send email or call a payment system.
-- Azure has no blob adapter. pgvector is not connected.
+- Azure has no blob adapter. pgvector is not connected. The public demo is one shared SQLite file and is not tenant isolation.
 - Labels are unsigned. Human review of the development set is postponed. The held-out split was not executed.
 
 ## Still open
 
-Human review of the development labels, including the unsigned `dev-21` disagreement, a held-out run, a published container image, object storage, and an Azure deployment that has actually been applied. The local image build and the local PostgreSQL job store are already tested. They are not a production deployment, and none of the open items is claimed as done.
+Human review of the development labels, including the unsigned `dev-21` disagreement, a held-out run, and object storage. The restricted public demo image is published and deployed. That deployment is not enterprise production readiness. V2.0 development is frozen. Further work belongs in a later version and must keep `BENCHMARKS.md`, the existing tags, and the evaluation holdout unchanged unless a later approved task says otherwise.

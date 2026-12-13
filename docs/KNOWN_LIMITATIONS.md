@@ -1,15 +1,22 @@
 # Known limitations
 
-- The public demo is an offline rules reviewer. It is not a live model and not a production service.
-- V1 measurements in `BENCHMARKS.md` are a different system and a different set.
+- The public demo is an offline rules reviewer. It is not a live model, not tenant isolation, and not an enterprise production service.
+- V1 measurements in `BENCHMARKS.md` are a different system and a different set. They were not edited for this release.
 - V2 development labels are unsigned. The held-out split has not been scored.
 - Injection detection is a phrase list plus a few structural signals. A paraphrase can miss both. Containment is separate: the document wrapper stays closed, a PDF cannot call a tool, and a confirmed loss still needs a closed rule. That is not a complete solution.
 - The demo database is one SQLite file. It is not per-user isolation.
-- On a cloud free tier or on Container Apps with a minimum of zero replicas, that file disappears when the container stops.
-- The desk cap is 32 MiB in demo mode. Older rows are deleted to make room.
+- On Container Apps with a minimum of zero replicas, that file disappears when the replica scales to zero or a new revision starts.
+- The desk cap is 32 MiB in demo mode. Older rows are deleted to make room. One audit larger than the cap is refused and is not stored. That behaviour was measured locally. It was not exercised by filling the public deployment.
 - PostgreSQL, the worker, MCP, and n8n stay in the local engineering profile. They were not redeployed.
-- Dense retrieval needs a prepared embedding cache. The image sets `HF_HUB_OFFLINE=1` and does not download weights.
-- Two audits run at once in one process. The rate limit is also per process.
-- Azure resources have not been created. Render V1 at https://mantis-laoq.onrender.com/ is unchanged.
+- Dense retrieval needs a prepared embedding cache. The image sets `HF_HUB_OFFLINE=1` and does not download weights. Local embedding tests were not executed in the stabilisation pass because `python -m app.model_cache` reported that the FastEmbed cache was absent. GitHub Actions run 49043399857 also skipped those tests for the same reason. That skip is not a pass.
+- The non-blocking gate `no_cross_audit_leakage` reported `INTEGRATION PREREQUISITE UNAVAILABLE` because dense retrieval was not executed.
+- Two audits run at once in one process. The rate limit is also per process, 30 API calls a minute.
+- The restricted public demo runs at https://mantis-v2.nicesea-55858031.germanywestcentral.azurecontainerapps.io. The resource group stays in UK South. The Container Apps environment runs in Germany West Central because the subscription region policy does not allow the environment in UK South.
+- Azure reports `minReplicas` as null. Terraform state stores minimum replicas 0. At 00:23:43 UTC on 13 December 2026 the corrected revision reported 0 replicas and `ScaledToZero`. A later `/health` request returned HTTP 200.
+- A later Terraform plan still proposes an in-place update for ingress `traffic_weight` and probe `transport = "HTTP"`. Hostname, image digest, replica limits, and Consumption settings match the deployed app.
+- The $10 budget sends mail. It does not stop spending. The Azure for Students spending limit remains the spending boundary.
+- The 47 documented HIGH image findings remain accepted only for this restricted public demo until 11 January 2027. They are unfixed operating-system findings, not a claim that the image has no known vulnerabilities.
 - `orjson` is not in the lock. `langgraph-sdk` 0.4.17 and `langsmith` 0.16.12 use `meteorjson` 3.13.0. Upstream `orjson` 3.13.0 is still unfixed. See `SECURITY.md`.
-- GitHub Actions has not run for this branch on GitHub. The same checks were run locally. The GHCR image is not published until that workflow runs.
+- Render V1 at https://mantis-laoq.onrender.com/ is unchanged.
+- `scripts/v2_azure_smoke.py` is a local proxy simulation. It is not the public HTTPS check. The public check is `scripts/v2_azure_public_smoke.py`.
+- V2.0 development is frozen. This record does not claim enterprise production readiness.
