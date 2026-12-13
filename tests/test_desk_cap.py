@@ -59,6 +59,49 @@ def test_oldest_audit_is_removed_when_the_file_exceeds_the_cap(
     assert (tmp_path / "desk.sqlite").stat().st_size <= size
 
 
+def test_demo_desk_evicts_the_oldest_audit_at_thirty_two_mebibytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "desk.sqlite"
+    monkeypatch.setenv("MANTIS_DB_PATH", str(path))
+    monkeypatch.setenv("MANTIS_EXPOSURE", "demo")
+    monkeypatch.delenv("MANTIS_MAX_DESK_BYTES", raising=False)
+    assert desk_byte_cap() == DEMO_DESK_CAP_BYTES
+    padding = "p" * (6 * 1024 * 1024)
+    stored: list[str] = []
+    for index in range(8):
+        audit_id = "aud_" + f"{index:032x}"
+        save_audit(_audit(audit_id, f"2020-01-{index + 1:02d}T00:00:00Z", padding))
+        stored.append(audit_id)
+        assert path.stat().st_size <= DEMO_DESK_CAP_BYTES
+    assert get_audit(stored[0]) is None
+    assert get_audit(stored[-1]) is not None
+    assert path.stat().st_size <= DEMO_DESK_CAP_BYTES
+
+
+def test_demo_desk_rejects_one_audit_larger_than_thirty_two_mebibytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+
+    from fastapi import HTTPException
+
+    from app.main import _persist_audit
+
+    path = tmp_path / "desk.sqlite"
+    monkeypatch.setenv("MANTIS_DB_PATH", str(path))
+    monkeypatch.setenv("MANTIS_EXPOSURE", "demo")
+    monkeypatch.delenv("MANTIS_MAX_DESK_BYTES", raising=False)
+    huge = _audit("aud_" + "d" * 32, "2020-01-09T00:00:00Z", "z" * (DEMO_DESK_CAP_BYTES + 1024))
+    with pytest.raises(DeskStorageLimit):
+        save_audit(huge)
+    assert get_audit(huge.audit_id) is None
+    with pytest.raises(HTTPException) as caught:
+        _persist_audit(huge, time.perf_counter())
+    assert caught.value.status_code == 429
+    assert get_audit(huge.audit_id) is None
+
+
 def test_one_audit_larger_than_the_cap_is_not_stored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

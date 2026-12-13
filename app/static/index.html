@@ -433,8 +433,12 @@
           const calc = item.calculation;
           const calculated = document.createElement("p");
           calculated.className = "mt-2 text-sm text-mist";
-          if (calc.effect === "information" && calc.amount != null) {
+          if (calc.effect === "information" && calc.amount != null && calc.calculation_type === "vat") {
             calculated.textContent = `Calculated VAT: £${calc.amount}. This is not a confirmed overcharge or loss. Formula: ${calc.formula}.`;
+          } else if (calc.effect === "information" && calc.amount != null && calc.calculation_type === "spending_limit") {
+            calculated.textContent = `Approval threshold exceedance: £${calc.amount}. This is a spending-limit exception, not a confirmed financial loss. Formula: ${calc.formula}.`;
+          } else if (calc.effect === "information" && calc.amount != null) {
+            calculated.textContent = `Calculated amount: £${calc.amount}. This is not a confirmed financial loss. Formula: ${calc.formula}.`;
           } else if (calc.effect === "no_difference") {
             calculated.textContent = `Calculated difference: £${calc.amount}. This is not a confirmed financial violation.`;
           } else if (item.impact_confirmed && calc.amount != null) {

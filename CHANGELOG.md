@@ -6,6 +6,8 @@ Dates are in UTC.
 
 ## Unreleased
 
+- The desk labels the £7,900 approval-threshold calculation as an approval threshold exceedance and a spending-limit exception, not as calculated VAT and not as a confirmed financial loss.
+- Azure smoke checks are split into a local proxy simulation and a public HTTPS deployment check. The local check keeps the probe hostname rules.
 - The restricted public demo runs on Azure Container Apps in Germany West Central, with the resource group kept in UK South. The public hostname is allowed explicitly, and the live demo smoke test passed.
 - Container startup failures in the V2 demo workflow print container state and logs, and the readiness check fails before the smoke test runs.
 - The non-root demo image keeps the process lock and in-flight index registry under `/data`, because `/app` is not writable by UID 10001.

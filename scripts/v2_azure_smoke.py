@@ -1,4 +1,8 @@
-"""Exercise a running demo process with Azure Container Apps headers.
+"""Exercise a local demo process with Azure Container Apps proxy headers.
+
+This is the local proxy simulation. It sends the container hostname and the
+probe host headers that the ingress supplies. It is not the public HTTPS
+deployment check. Use scripts/v2_azure_public_smoke.py against the public URL.
 
 The base URL is the only argument. CONTAINER_APP_HOSTNAME must already be set
 in the isolated process under test. This script does not start Docker and does
@@ -14,6 +18,7 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlparse
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SAMPLES = (
@@ -64,6 +69,12 @@ def main() -> None:
     if len(sys.argv) not in {2, 3}:
         raise SystemExit("usage: python scripts/v2_azure_smoke.py http://127.0.0.1:PORT [hostname]")
     base = sys.argv[1].rstrip("/")
+    parsed = urlparse(base)
+    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise SystemExit(
+            "local Azure proxy simulation accepts only an HTTP loopback URL; "
+            "use scripts/v2_azure_public_smoke.py for the public HTTPS deployment"
+        )
     host = sys.argv[2] if len(sys.argv) == 3 else (os.getenv("CONTAINER_APP_HOSTNAME") or "")
     if not host:
         raise SystemExit("Azure smoke test requires the simulated container app hostname")
